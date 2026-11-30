@@ -46,7 +46,7 @@
   <label><input type="radio" name="mode" value="construction" checked> Construction（3.3 及 Section 4）</label>
   <label><input type="radio" name="mode" value="private"> Private（不出 Section 4）</label>
 </div>
-<p class="note">檔案只在你的瀏覽器處理，不會上載到伺服器。Remarks 會對照內建缺陷表；學名及中文名會對照發展局 203 種市區常見樹木清單，並提示大小寫及寫法差異（不會自動改名）。亦會檢查品種是否列於第96章《林務規例》（第96A章）或第586章保護名單。匯出 Excel 包含畫面各表及核對提示。Private 模式另有「Form 1 A 貼上」「Form 1 B 貼上」，欄位對齊 2025 年 9 月官方 Form 1（Form!C42／C51）。舊版仍有 Sheet1／Sheet2 的 Form 1，可繼續由 A1 複製到同名工作表。</p>
+<p class="note">檔案只在你的瀏覽器處理，不會上載到伺服器。Remarks 會對照內建缺陷表；學名及中文名會對照發展局 203 種市區常見樹木清單，並提示大小寫及寫法差異（不會自動改名）。亦會檢查品種是否列於第96章《林務規例》（第96A章）或第586章保護名單。匯出 Excel 包含畫面各表及核對提示。Private 模式另有全部 Zone 合共的「Form 1 A 貼上」「Form 1 B 貼上」，以及各 Zone 的「Form 1 A 貼上 Z1」等，欄位對齊 2025 年 9 月官方 Form 1（Form!C42／C51）；每個 Zone 貼到各自一份官方 Form 1 工作簿。舊版仍有 Sheet1／Sheet2 的合共 Form 1，可繼續由 A1 複製到同名工作表。</p>
 <div id="photoPathsBox" class="photo-paths noprint">
   <label for="photoPaths">相片路徑</label>
   <textarea id="photoPaths" placeholder="&quot;R:\Photos\T3_Wound on trunk (1).JPG&quot;&#10;&quot;R:\Photos\T3_Wound on trunk (2).JPG&quot;&#10;&quot;R:\Photos\TG-T0175_Co-dominant branches.jpg&quot;"></textarea>
@@ -5395,6 +5395,95 @@ function form1SubtotalB(n) {
 function form1TotalAB(n) {
   return FORM1_TOTAL_AB_LABEL + ' ' + n;
 }
+const FORM1_BLANK_ZONE_LABEL = '未填 Zone';
+const FORM1_ZONES_SECTION_TITLE = '分 Zone 的 Form 1';
+function zoneGroupKey(v) {
+  const z = formZone(v);
+  return z || FORM1_BLANK_ZONE_LABEL;
+}
+function zoneSortNumber(key) {
+  const t = String(key || '').trim();
+  if (!t || t === FORM1_BLANK_ZONE_LABEL) return null;
+  const m = t.match(/^(?:zone\s*)?(\d+)$/i);
+  return m ? parseInt(m[1], 10) : null;
+}
+function zoneDisplayLabel(key) {
+  const t = String(key == null ? '' : key).trim();
+  if (!t || t === FORM1_BLANK_ZONE_LABEL) return FORM1_BLANK_ZONE_LABEL;
+  const n = zoneSortNumber(t);
+  if (n != null) return 'Zone ' + n;
+  const m = t.match(/^zone\s+(.+)$/i);
+  if (m) return 'Zone ' + m[1].trim();
+  return 'Zone ' + t;
+}
+function compareZoneKeys(a, b) {
+  const aBlank = a === FORM1_BLANK_ZONE_LABEL;
+  const bBlank = b === FORM1_BLANK_ZONE_LABEL;
+  if (aBlank !== bBlank) return aBlank ? 1 : -1;
+  const na = zoneSortNumber(a), nb = zoneSortNumber(b);
+  if (na != null && nb != null && na !== nb) return na - nb;
+  if (na != null && nb == null) return -1;
+  if (na == null && nb != null) return 1;
+  return zoneDisplayLabel(a).localeCompare(zoneDisplayLabel(b), 'zh-Hant', { numeric: true, sensitivity: 'base' });
+}
+function zoneShortCode(key) {
+  if (!key || key === FORM1_BLANK_ZONE_LABEL) return '未填';
+  const n = zoneSortNumber(key);
+  if (n != null) return 'Z' + n;
+  let t = zoneDisplayLabel(key).replace(/^Zone\s+/i, '');
+  t = t.replace(/[:\\/?*\[\]]/g, '').replace(/\s+/g, '');
+  if (!t) return '未填';
+  return 'Z' + t.slice(0, 8);
+}
+function excelSheetName(name, used) {
+  let base = String(name || 'Sheet').replace(/[:\\/?*\[\]]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!base) base = 'Sheet';
+  const chars = [...base];
+  if (chars.length > 31) base = chars.slice(0, 31).join('');
+  let out = base, n = 2;
+  while (used && used.has(out)) {
+    const suffix = ' ' + n;
+    const limit = Math.max(1, 31 - suffix.length);
+    out = [...base].slice(0, limit).join('') + suffix;
+    n++;
+  }
+  if (used) used.add(out);
+  return out;
+}
+function form1ZoneReviewSheetName(kind, key, used) {
+  return excelSheetName('Form 1 ' + kind + ' ' + zoneDisplayLabel(key), used);
+}
+function form1ZonePasteSheetName(kind, key, used) {
+  return excelSheetName('Form 1 ' + kind + ' 貼上 ' + zoneShortCode(key), used);
+}
+function formZoneReports(formA, formB) {
+  const map = new Map();
+  const add = (t, side) => {
+    const key = zoneGroupKey(t && t.zone);
+    if (!map.has(key)) map.set(key, { key, formA: [], formB: [] });
+    map.get(key)[side].push(t);
+  };
+  (formA || []).forEach(t => add(t, 'formA'));
+  (formB || []).forEach(t => add(t, 'formB'));
+  return [...map.keys()].sort(compareZoneKeys).map(key => {
+    const z = map.get(key);
+    return {
+      key,
+      label: zoneDisplayLabel(key),
+      formA: z.formA,
+      formB: z.formB,
+      formAView: formARows(z.formA),
+      formBView: formBGroups(z.formB),
+      totalA: z.formA.length,
+      totalB: z.formB.length,
+      totalAB: z.formA.length + z.formB.length
+    };
+  });
+}
+function formZonesOf(rep) {
+  if (rep && Array.isArray(rep.formZones)) return rep.formZones;
+  return formZoneReports(rep && rep.formA, rep && rep.formB);
+}
 function form1SpeciesRuns(t) {
   const sci = s(t && t.sci), chi = s(t && t.chi);
   if (isItalicSci(sci, chi)) return [{text: sci, i: true}, {text: chi}];
@@ -5487,7 +5576,9 @@ const FORM_OFFICIAL_PASTE_NOTE_LINES = [
   '4. 日期已補成 dd/mm/yyyy（例如 28/02/2027），長度必須是 10 個字元。',
   '5. 若整塊貼上出現「不能更改合併儲存格的一部分」，改為只把有資料的錨點欄逐欄貼上：Table A 為 C、D、E、I、J、L、M、N、P、Q、V、W、X；Table B 為 C、M、N、Q、S。',
   '6. 官方 TotalA 以 D 欄（Dept. Tree ID）計數，Tree No 一定要在 D 欄，否則 A 小計會是 0。',
-  '舊版仍有 Sheet1／Sheet2 的官方 Form 1，可繼續由本檔同名工作表 A1 複製（英文、無表頭；分流顏色空白仍用 N.A.）。'
+  '7. 若 Schedule 有不同 Zone，本檔另有各 Zone 的「Form 1 A 貼上 Z1」「Form 1 B 貼上 Z1」等（Z1＝Zone 1；未填 Zone 為「貼上 未填」）。每個 Zone 須貼到各自一份官方 Form 1 工作簿，貼上方法與合共工作表相同（A 貼到 Form!A42，B 貼到 Form!A51）。',
+  '8. 「Form 1 A 貼上」「Form 1 B 貼上」仍是全部 Zone 合共的資料。審查用「Form 1 A」「Form 1 B」及「Form 1 A Zone 1」等含表頭及小計，不要整表貼到官方 Form。',
+  '舊版仍有 Sheet1／Sheet2 的官方 Form 1，可繼續由本檔同名工作表 A1 複製（英文、無表頭；分流顏色空白仍用 N.A.）。Sheet1／Sheet2 是全部 Zone 合共，沒有分 Zone 版本。'
 ];
 
 function officialPasteEmptyRow(cols) {
@@ -5584,14 +5675,27 @@ function officialPasteBGroups(list) {
     };
   });
 }
+function officialPasteSheetPair(nameA, nameB, formA, formB, formAView) {
+  const aRows = (formAView || formARows(formA || [])).map(officialPasteARow);
+  const bRows = officialPasteBGroups(formB || []).map(officialPasteBRow);
+  return [
+    xSheet(nameA, aRows, FORM_OFFICIAL_PASTE_A_COLS, FORM_OFFICIAL_PASTE_A_WIDTHS, officialMergesA(aRows.length)),
+    xSheet(nameB, bRows, FORM_OFFICIAL_PASTE_B_COLS, FORM_OFFICIAL_PASTE_B_WIDTHS, officialMergesB(bRows.length))
+  ];
+}
 function formOfficialPasteSheets(rep) {
-  const aRows = (rep.formAView || formARows(rep.formA || [])).map(officialPasteARow);
-  const bRows = officialPasteBGroups(rep.formB || []).map(officialPasteBRow);
+  const used = new Set([FORM_OFFICIAL_PASTE_NOTE_NAME, FORM_OFFICIAL_PASTE_A_NAME, FORM_OFFICIAL_PASTE_B_NAME]);
   const note = FORM_OFFICIAL_PASTE_NOTE_LINES.map(line => [{v: line, s: 0, t: 's'}]);
+  const combined = officialPasteSheetPair(FORM_OFFICIAL_PASTE_A_NAME, FORM_OFFICIAL_PASTE_B_NAME, rep.formA, rep.formB, rep.formAView);
+  const zoneSheets = formZonesOf(rep).flatMap(z => officialPasteSheetPair(
+    form1ZonePasteSheetName('A', z.key, used),
+    form1ZonePasteSheetName('B', z.key, used),
+    z.formA, z.formB, z.formAView
+  ));
   return [
     xSheet(FORM_OFFICIAL_PASTE_NOTE_NAME, note, 1, [100]),
-    xSheet(FORM_OFFICIAL_PASTE_A_NAME, aRows, FORM_OFFICIAL_PASTE_A_COLS, FORM_OFFICIAL_PASTE_A_WIDTHS, officialMergesA(aRows.length)),
-    xSheet(FORM_OFFICIAL_PASTE_B_NAME, bRows, FORM_OFFICIAL_PASTE_B_COLS, FORM_OFFICIAL_PASTE_B_WIDTHS, officialMergesB(bRows.length))
+    ...combined,
+    ...zoneSheets
   ];
 }
 function checkSheets(rep) {
@@ -6350,6 +6454,92 @@ function xTableRows(startTitle, rows, total) {
   ]);
   return out;
 }
+function form1TablesHtml(formA, formB, formAView, formBView, opts) {
+  opts = opts || {};
+  const titleTag = opts.titleTag || 'h2';
+  const a = formA || [];
+  const b = formB || [];
+  const aView = formAView || formARows(a);
+  const bView = formBView || formBGroups(b);
+  const zoneHead = opts.zoneLabel ? '<h2>' + esc(opts.zoneLabel) + '</h2>\n' : '';
+  return zoneHead +
+      '<' + titleTag + '>' + form1TitleHtml(FORM1_TABLE_A_TITLE) + '</' + titleTag + '>' +
+      '<table><tr>' + FORM1_TABLE_A_HEADERS.map(h => '<th>' + esc(h) + '</th>').join('') + '</tr>' +
+      aView.map(t => '<tr><td>' + esc(t.no) + '</td><td>' + esc(t.zone) + '</td><td>' + sciSpan(t.sci, t.chi) + esc(t.chi) + '</td><td>' + esc(t.dbh) + '</td><td>' + esc(t.ht) + '</td><td>' + esc(t.spread) + '</td><td>' + esc(t.status) + '</td><td>' + esc(t.condition) + '</td><td>' + esc(t.triage) + '</td><td>' + esc(t.rec) + '</td><td>' + esc(t.date) + '</td></tr>').join('') +
+      '<tr><td colspan="11">' + esc(form1SubtotalA(a.length)) + '</td></tr>' +
+      '</table>' +
+      '<' + titleTag + '>' + form1TitleHtml(FORM1_TABLE_B_TITLE) + '</' + titleTag + '>' +
+      '<table><tr>' + FORM1_TABLE_B_HEADERS.map(h => '<th>' + esc(h) + '</th>').join('') + '</tr>' +
+      bView.map(g => '<tr><td>' + sciSpan(g.sci, g.chi) + esc(g.chi) + '</td><td>' + g.n + '</td><td>' + g.from + '</td><td>' + g.to + '</td><td>' + esc(g.condition) + '</td></tr>').join('') +
+      '<tr><td colspan="5">' + esc(form1SubtotalB(b.length)) + '</td></tr>' +
+      '</table>' +
+      '<p>' + esc(form1TotalAB(a.length + b.length)) + '</p>';
+}
+function form1ZonesHtml(zones) {
+  if (!zones || !zones.length) return '';
+  return '<h2>' + esc(FORM1_ZONES_SECTION_TITLE) + '</h2>' +
+    zones.map(z => '<section class="form1-zone">' + form1TablesHtml(z.formA, z.formB, z.formAView, z.formBView, { zoneLabel: z.label, titleTag: 'h3' }) + '</section>').join('');
+}
+function appendForm1DocxBlocks(blocks, formA, formB, formAView, formBView, zoneLabel) {
+  const formAW = [900, 600, 1400, 800, 900, 900, 1000, 1100, 800, 1500, 1100];
+  const formBW = [2800, 1800, 1600, 1400, 2000];
+  const aView = formAView || formARows(formA || []);
+  const bView = formBView || formBGroups(formB || []);
+  const bCount = (formB || []).length;
+  if (zoneLabel) blocks.push(wTextP(zoneLabel, 'Heading2', {b:true}));
+  blocks.push(wTextP(FORM1_TABLE_A_TITLE, 'Heading2', {b:true}));
+  blocks.push(wGrid(FORM1_TABLE_A_HEADERS, aView.map(t => [t.no, t.zone, form1SpeciesRuns(t), t.dbh, t.ht, t.spread, t.status, t.condition, t.triage, t.rec, t.date]), formAW));
+  blocks.push(wTextP(form1SubtotalA(aView.length)));
+  blocks.push(wTextP(FORM1_TABLE_B_TITLE, 'Heading2', {b:true}));
+  if (bView.length) {
+    blocks.push(wGrid(FORM1_TABLE_B_HEADERS, bView.map(g => [form1SpeciesRuns(g), String(g.n), String(g.from), String(g.to), g.condition]), formBW));
+    blocks.push(wTextP(form1SubtotalB(bCount)));
+  } else blocks.push(wTextP('No other trees.'));
+  blocks.push(wTextP(form1TotalAB(aView.length + bCount)));
+}
+function form1ReviewSheetRows(formA, formB, formAView, formBView, zoneLabel) {
+  const aView = formAView || formARows(formA || []);
+  const bView = formBView || formBGroups(formB || []);
+  const bCount = (formB || []).length;
+  const sA = [];
+  if (zoneLabel) {
+    sA.push([{v: zoneLabel, s: 2, t: 's'}]);
+    sA.push([]);
+  }
+  sA.push([{v: form1TitleLine(FORM1_TABLE_A_TITLE), s: 2, t: 's'}]);
+  sA.push([]);
+  sA.push([]);
+  sA.push(...xSimpleTable(
+    FORM1_TABLE_A_HEADERS,
+    aView.map(t => [t.no, t.zone, t.species, t.dbh, t.ht, t.spread, t.status, t.condition, t.triage, t.rec, t.date])
+  ));
+  sA.push([]);
+  sA.push([{v: form1SubtotalA(aView.length), s: 2, t: 's'}]);
+  sA.push([{v: form1TotalAB(aView.length + bCount), s: 2, t: 's'}]);
+  const sB = [];
+  if (zoneLabel) {
+    sB.push([{v: zoneLabel, s: 2, t: 's'}]);
+    sB.push([]);
+  }
+  sB.push([{v: form1TitleLine(FORM1_TABLE_B_TITLE), s: 2, t: 's'}]);
+  sB.push([]);
+  sB.push([]);
+  sB.push(...xSimpleTable(
+    FORM1_TABLE_B_HEADERS,
+    bView.map(g => [g.species, g.n, g.from, g.to, g.condition])
+  ));
+  sB.push([]);
+  sB.push([{v: form1SubtotalB(bCount), s: 2, t: 's'}]);
+  sB.push([{v: form1TotalAB(aView.length + bCount), s: 2, t: 's'}]);
+  return { sA, sB };
+}
+function form1ReviewSheets(formA, formB, formAView, formBView, nameA, nameB, zoneLabel) {
+  const { sA, sB } = form1ReviewSheetRows(formA, formB, formAView, formBView, zoneLabel);
+  return [
+    xSheet(nameA, sA, 11, [18, 8, 36, 10, 14, 16, 18, 22, 14, 32, 18]),
+    xSheet(nameB, sB, 5, [36, 22, 16, 12, 20])
+  ];
+}
 function buildPrivateDocx(rep) {
   const blocks = [];
   blocks.push(wTextP('Tree Risk Assessment Report', 'Heading2', {b:true}));
@@ -6379,20 +6569,12 @@ function buildPrivateDocx(rep) {
     blocks.push(wTextP(d.label + ':'));
     blocks.push(wTextP(d.nos));
   }
-  const formAW = [900, 600, 1400, 800, 900, 900, 1000, 1100, 800, 1500, 1100];
-  const formAView = rep.formAView || formARows(rep.formA || []);
-  blocks.push(wTextP(FORM1_TABLE_A_TITLE, 'Heading2', {b:true}));
-  blocks.push(wGrid(FORM1_TABLE_A_HEADERS, formAView.map(t => [t.no, t.zone, form1SpeciesRuns(t), t.dbh, t.ht, t.spread, t.status, t.condition, t.triage, t.rec, t.date]), formAW));
-  blocks.push(wTextP(form1SubtotalA(formAView.length)));
-  const formBW = [2800, 1800, 1600, 1400, 2000];
-  const formBView = rep.formBView || formBGroups(rep.formB || []);
-  const formBCount = (rep.formB || []).length;
-  blocks.push(wTextP(FORM1_TABLE_B_TITLE, 'Heading2', {b:true}));
-  if (formBView.length) {
-    blocks.push(wGrid(FORM1_TABLE_B_HEADERS, formBView.map(g => [form1SpeciesRuns(g), String(g.n), String(g.from), String(g.to), g.condition]), formBW));
-    blocks.push(wTextP(form1SubtotalB(formBCount)));
-  } else blocks.push(wTextP('No other trees.'));
-  blocks.push(wTextP(form1TotalAB(formAView.length + formBCount)));
+  appendForm1DocxBlocks(blocks, rep.formA, rep.formB, rep.formAView, rep.formBView);
+  const formZones = formZonesOf(rep);
+  if (formZones.length) {
+    blocks.push(wTextP(FORM1_ZONES_SECTION_TITLE, 'Heading2', {b:true}));
+    formZones.forEach(z => appendForm1DocxBlocks(blocks, z.formA, z.formB, z.formAView, z.formBView, z.label));
+  }
   return packDocx(blocks);
 }
 function xAuto(c, style) {
@@ -6497,36 +6679,19 @@ function buildPrivateXlsx(rep) {
     s6.push([{v: d.label, s: 2, t: 's'}]);
     s6.push([{v: d.nos, s: 0, t: 's'}]);
   }
-  const formAView = rep.formAView || formARows(rep.formA || []);
-  const formBView = rep.formBView || formBGroups(rep.formB || []);
-  const formBCount = (rep.formB || []).length;
-  const sA = [];
-  sA.push([{v: form1TitleLine(FORM1_TABLE_A_TITLE), s: 2, t: 's'}]);
-  sA.push([]);
-  sA.push([]);
-  sA.push(...xSimpleTable(
-    FORM1_TABLE_A_HEADERS,
-    formAView.map(t => [t.no, t.zone, t.species, t.dbh, t.ht, t.spread, t.status, t.condition, t.triage, t.rec, t.date])
+  const usedNames = new Set(['Section 5', 'Section 6', 'Form 1 A', 'Form 1 B', FORM_OFFICIAL_PASTE_NOTE_NAME, FORM_OFFICIAL_PASTE_A_NAME, FORM_OFFICIAL_PASTE_B_NAME, 'Sheet1', 'Sheet2']);
+  const review = form1ReviewSheets(rep.formA, rep.formB, rep.formAView, rep.formBView, 'Form 1 A', 'Form 1 B');
+  const zoneReview = formZonesOf(rep).flatMap(z => form1ReviewSheets(
+    z.formA, z.formB, z.formAView, z.formBView,
+    form1ZoneReviewSheetName('A', z.key, usedNames),
+    form1ZoneReviewSheetName('B', z.key, usedNames),
+    z.label
   ));
-  sA.push([]);
-  sA.push([{v: form1SubtotalA(formAView.length), s: 2, t: 's'}]);
-  sA.push([{v: form1TotalAB(formAView.length + formBCount), s: 2, t: 's'}]);
-  const sB = [];
-  sB.push([{v: form1TitleLine(FORM1_TABLE_B_TITLE), s: 2, t: 's'}]);
-  sB.push([]);
-  sB.push([]);
-  sB.push(...xSimpleTable(
-    FORM1_TABLE_B_HEADERS,
-    formBView.map(g => [g.species, g.n, g.from, g.to, g.condition])
-  ));
-  sB.push([]);
-  sB.push([{v: form1SubtotalB(formBCount), s: 2, t: 's'}]);
-  sB.push([{v: form1TotalAB(formAView.length + formBCount), s: 2, t: 's'}]);
   return packXlsx([
     xSheet('Section 5', s5, 4, [10, 42, 28, 16]),
     xSheet('Section 6', s6, 3, [42, 16, 60]),
-    xSheet('Form 1 A', sA, 11, [18, 8, 36, 10, 14, 16, 18, 22, 14, 32, 18]),
-    xSheet('Form 1 B', sB, 5, [36, 22, 16, 12, 20]),
+    ...review,
+    ...zoneReview,
     ...formOfficialPasteSheets(rep),
     ...checkSheets(rep),
     ...formPasteSheets(rep)
@@ -6797,7 +6962,8 @@ function run(file) {
     ];
     const formAView = formARows(formA);
     const formBView = formBGroups(formB);
-    const reportData = { mode, project, monthYear, groupIntro, table1Intro, table1Origin, section33Intro, section4Body, section5Intro, section6Intro, species: speciesOrdered, total: active.length, groupBlocks, triageRows, recSummary, recTable1, recDetails, formA, formB, formAView, formBView, speciesRemarkDead, nameMismatches, writingChecks, officialChecks, protectedChecks, originChecks, remarkMismatches, postureConflicts, similarDefects };
+    const formZones = formZoneReports(formA, formB);
+    const reportData = { mode, project, monthYear, groupIntro, table1Intro, table1Origin, section33Intro, section4Body, section5Intro, section6Intro, species: speciesOrdered, total: active.length, groupBlocks, triageRows, recSummary, recTable1, recDetails, formA, formB, formAView, formBView, formZones, speciesRemarkDead, nameMismatches, writingChecks, officialChecks, protectedChecks, originChecks, remarkMismatches, postureConflicts, similarDefects };
     lastReportData = reportData;
     const tgSummaryHtml = groupBlocks.map(g =>
       `<h3>${esc(g.title)}</h3>` + (g.rows.length ? speciesTableHtml(g.rows, g.total) : '<p>No tree was found in this Tree Group.</p>')
@@ -6932,18 +7098,9 @@ function run(file) {
       <p>Keep monitoring:<br>${ids(monitorIds)}</p>
       <p>Pest control / mistletoe:<br>${ids(pestIds)}</p>
       ${otherGroups.map(g => `<p>${esc(g.label)}:<br>${ids(g.trees)}</p>`).join('')}
-      <h2>${form1TitleHtml(FORM1_TABLE_A_TITLE)}</h2>
-      <table><tr>${FORM1_TABLE_A_HEADERS.map(h => '<th>' + esc(h) + '</th>').join('')}</tr>
-      ${formAView.map(t => `<tr><td>${esc(t.no)}</td><td>${esc(t.zone)}</td><td>${sciSpan(t.sci, t.chi)}${esc(t.chi)}</td><td>${esc(t.dbh)}</td><td>${esc(t.ht)}</td><td>${esc(t.spread)}</td><td>${esc(t.status)}</td><td>${esc(t.condition)}</td><td>${esc(t.triage)}</td><td>${esc(t.rec)}</td><td>${esc(t.date)}</td></tr>`).join('')}
-      <tr><td colspan="11">${esc(form1SubtotalA(formA.length))}</td></tr>
-      </table>
-      <h2>${form1TitleHtml(FORM1_TABLE_B_TITLE)}</h2>
-      <table><tr>${FORM1_TABLE_B_HEADERS.map(h => '<th>' + esc(h) + '</th>').join('')}</tr>
-      ${formBView.map(g => `<tr><td>${sciSpan(g.sci, g.chi)}${esc(g.chi)}</td><td>${g.n}</td><td>${g.from}</td><td>${g.to}</td><td>${esc(g.condition)}</td></tr>`).join('')}
-      <tr><td colspan="5">${esc(form1SubtotalB(formB.length))}</td></tr>
-      </table>
-      <p>${esc(form1TotalAB(formA.length + formB.length))}</p>
-      <p class="note">2025 年 9 月官方 Form 1（只有 Form／List／Data，沒有 Sheet1／Sheet2）：請用匯出 Excel 的「Form 1 A 貼上」「Form 1 B 貼上」。先在官方表格用 Add Rows 新增足夠列並清空 Table A 樣本列，再複製 A1 起的資料，貼到 Form!A42（Table A）及 Form!A51（Table B）。Tree No 在 D 欄。若合併儲存格貼上出錯，改為逐欄貼到錨點格。舊版有 Sheet1／Sheet2 的 Form 1，仍可複製同名工作表。</p>
+      ${form1TablesHtml(formA, formB, formAView, formBView)}
+      ${form1ZonesHtml(formZones)}
+      <p class="note">2025 年 9 月官方 Form 1（只有 Form／List／Data，沒有 Sheet1／Sheet2）：請用匯出 Excel 的「Form 1 A 貼上」「Form 1 B 貼上」（全部 Zone 合共）。若有不同 Zone，請用「Form 1 A 貼上 Z1」「Form 1 B 貼上 Z1」等，每個 Zone 貼到各自一份官方 Form 1 工作簿。先在官方表格用 Add Rows 新增足夠列並清空 Table A 樣本列，再複製 A1 起的資料，貼到 Form!A42（Table A）及 Form!A51（Table B）。Tree No 在 D 欄。若合併儲存格貼上出錯，改為逐欄貼到錨點格。舊版有 Sheet1／Sheet2 的 Form 1，仍可複製同名工作表（合共資料，沒有分 Zone）。</p>
       <p class="note">品種摘要見 Section 5。有效總數 ${active.length}（已排除 Removed）。TPRP ${tprpN}／新發現 ${newN}。工作表：${esc(usedSheet)}</p>
       </div>
     `;

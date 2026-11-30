@@ -98,6 +98,20 @@ function loadApi() {
       formBGroups,
       formPasteSheets,
       formOfficialPasteSheets,
+      officialPasteSheetPair,
+      formZoneReports,
+      formZonesOf,
+      zoneGroupKey,
+      zoneDisplayLabel,
+      compareZoneKeys,
+      zoneShortCode,
+      form1ZoneReviewSheetName,
+      form1ZonePasteSheetName,
+      form1TablesHtml,
+      form1ZonesHtml,
+      form1ReviewSheets,
+      FORM1_BLANK_ZONE_LABEL,
+      FORM1_ZONES_SECTION_TITLE,
       officialTableBSpecies,
       officialPasteARow,
       officialPasteBRow,
@@ -522,6 +536,146 @@ test('Official paste combined remedial becomes Others; review Excel and Sheet1 s
   const xmlOfficial = unzipEntry(xlsx, sheetPathByName(xlsx, 'Form 1 A 貼上'));
   const paste = cellMap(xmlOfficial);
   assert(paste.D1 === 'T1' && paste.Q1 === 'Others 其他: Crown cleaning, Crown reduction' && paste.V1 === '28/02/2027', JSON.stringify(paste));
+});
+
+test('per-zone Form 1 A/B keeps combined totals, sorts numeric zones, and groups blank Zone', () => {
+  const active = [
+    ficus('T1', { zone: '2', triage: 'Yellow', rec: '-', ht: '4', dbh: '200' }),
+    ficus('T2', { zone: '1', triage: 'N.A.', rec: 'Crown cleaning', ht: '5', dbh: '220' }),
+    ficus('T3', { zone: '1', triage: '', rec: '-', ht: '4', dbh: '140' }),
+    ficus('T4', { zone: '10', triage: 'Red', rec: 'Tree removal', ht: '9', dbh: '500' }),
+    ficus('T5', { zone: 'A', triage: '', rec: '-', ht: '3', dbh: '160' }),
+    ficus('T6', { zone: '', triage: 'N.A.', rec: '-', ht: '4', dbh: '150' }),
+    ficus('T7', { zone: 'N.A.', triage: 'Orange', rec: '', ht: '6', dbh: '180' }),
+    ficus('T8', { zone: '-', triage: '', rec: 'Keep monitoring', ht: '5', dbh: '170' })
+  ];
+  const { formA, formB } = splitFormAB(active);
+  assert(formA.map(t => t.no).sort().join(',') === 'T1,T2,T4,T7,T8', 'A ' + formA.map(t => t.no).join(','));
+  assert(formB.map(t => t.no).sort().join(',') === 'T3,T5,T6', 'B ' + formB.map(t => t.no).join(','));
+  assert(formA.length + formB.length === active.length);
+  const zones = api.formZoneReports(formA, formB);
+  assert(zones.map(z => z.label).join(',') === 'Zone 1,Zone 2,Zone 10,Zone A,未填 Zone', zones.map(z => z.label).join(','));
+  assert(api.FORM1_BLANK_ZONE_LABEL === '未填 Zone');
+  const byLabel = Object.fromEntries(zones.map(z => [z.label, z]));
+  assert(byLabel['Zone 1'].formA.map(t => t.no).join(',') === 'T2' && byLabel['Zone 1'].formB.map(t => t.no).join(',') === 'T3');
+  assert(byLabel['Zone 2'].totalA === 1 && byLabel['Zone 2'].totalB === 0 && byLabel['Zone 2'].totalAB === 1);
+  assert(byLabel['Zone 10'].formA.map(t => t.no).join(',') === 'T4');
+  assert(byLabel['Zone A'].formB.map(t => t.no).join(',') === 'T5' && byLabel['Zone A'].totalA === 0);
+  assert(byLabel['未填 Zone'].formA.map(t => t.no).sort().join(',') === 'T7,T8');
+  assert(byLabel['未填 Zone'].formB.map(t => t.no).join(',') === 'T6');
+  const zoneSum = zones.reduce((n, z) => n + z.totalAB, 0);
+  assert(zoneSum === active.length && zoneSum === formA.length + formB.length);
+  zones.forEach(z => {
+    assert(z.totalA === z.formA.length && z.totalB === z.formB.length);
+    assert(z.totalA + z.totalB === z.totalAB);
+    assert(z.formA.every(t => !z.formB.includes(t)));
+  });
+
+  const paste = api.formOfficialPasteSheets({ formA, formB, formAView: api.formARows(formA), formBView: api.formBGroups(formB) });
+  const names = paste.map(s => s.name);
+  assert(names[0] === api.FORM_OFFICIAL_PASTE_NOTE_NAME && names[1] === api.FORM_OFFICIAL_PASTE_A_NAME && names[2] === api.FORM_OFFICIAL_PASTE_B_NAME, names.join(','));
+  assert(names.includes('Form 1 A 貼上 Z1') && names.includes('Form 1 B 貼上 Z1'), names.join(','));
+  assert(names.includes('Form 1 A 貼上 Z2') && names.includes('Form 1 A 貼上 Z10') && names.includes('Form 1 A 貼上 ZA'), names.join(','));
+  assert(names.includes('Form 1 A 貼上 未填') && names.includes('Form 1 B 貼上 未填'), names.join(','));
+  const noteXml = paste[0].xml;
+  assert(noteXml.includes('每個 Zone 須貼到各自一份官方 Form 1') && noteXml.includes('Sheet1／Sheet2 是全部 Zone 合共'), noteXml);
+  const combinedA = cellMap(paste[1].xml);
+  assert(combinedA.D1 === 'T1' && combinedA.D2 === 'T2' && combinedA.D3 === 'T4' && combinedA.D4 === 'T7' && combinedA.D5 === 'T8', JSON.stringify(combinedA));
+  assert(!/Dept\. Tree ID|Tree Species|Sub-total|Zone/.test(paste.find(s => s.name === 'Form 1 A 貼上 Z1').xml), 'zone paste stays data-only');
+  const z1 = cellMap(paste.find(s => s.name === 'Form 1 A 貼上 Z1').xml);
+  assert(z1.D1 === 'T2' && !z1.D2, JSON.stringify(z1));
+  const zBlankA = cellMap(paste.find(s => s.name === 'Form 1 A 貼上 未填').xml);
+  assert(zBlankA.D1 === 'T7' && zBlankA.D2 === 'T8', JSON.stringify(zBlankA));
+  const z1B = cellMap(paste.find(s => s.name === 'Form 1 B 貼上 Z1').xml);
+  assert(z1B.C1 === 'Ficus microcarpa細葉榕' && z1B.M1 === '1', JSON.stringify(z1B));
+  const z2B = paste.find(s => s.name === 'Form 1 B 貼上 Z2').xml;
+  assert(!cellMap(z2B).C1, 'Zone 2 has no Table B trees');
+
+  const xlsx = api.buildPrivateXlsx({
+    mode: 'private', project: 'Test', monthYear: '', section5Intro: '', section6Intro: '',
+    species: [], total: active.length, triageRows: [], recSummary: [], recTable1: [], recDetails: [],
+    formA, formB, formAView: api.formARows(formA), formBView: api.formBGroups(formB), formZones: zones
+  });
+  const wb = unzipEntry(xlsx, 'xl/workbook.xml');
+  ['Form 1 A', 'Form 1 B', 'Form 1 A Zone 1', 'Form 1 B Zone 1', 'Form 1 A Zone 2', 'Form 1 A Zone 10', 'Form 1 A Zone A', 'Form 1 A 未填 Zone', 'Form 1 B 未填 Zone', 'Form 1 A 貼上', 'Form 1 B 貼上', 'Form 1 A 貼上 Z1', 'Form 1 A 貼上 未填', '貼上說明', 'Sheet1', 'Sheet2'].forEach(name => {
+    assert(wb.includes('name="' + name + '"'), 'missing sheet ' + name + ' in ' + wb);
+  });
+  const xmlReviewZ1 = unzipEntry(xlsx, sheetPathByName(xlsx, 'Form 1 A Zone 1'));
+  assert(xmlReviewZ1.includes('Zone 1') && xmlReviewZ1.includes('Sub-total No. of Trees in Table (A): 1') && xmlReviewZ1.includes('Total No. of Trees (A + B) : 2'), xmlReviewZ1);
+  const xmlCombined = unzipEntry(xlsx, sheetPathByName(xlsx, 'Form 1 A'));
+  assert(xmlCombined.includes('Sub-total No. of Trees in Table (A): 5') && xmlCombined.includes('Total No. of Trees (A + B) : 8'), xmlCombined);
+  const xmlSheet1 = unzipEntry(xlsx, sheetPathByName(xlsx, 'Sheet1'));
+  assert(/<dimension ref="A1:M5"\/>/.test(xmlSheet1), 'Sheet1 stays combined-only');
+
+  const docx = api.buildPrivateDocx({
+    mode: 'private', project: 'Test', monthYear: '', section5Intro: '', section6Intro: '',
+    species: [], total: active.length, triageRows: [], recSummary: [], recTable1: [], recDetails: [],
+    formA, formB, formAView: api.formARows(formA), formBView: api.formBGroups(formB), formZones: zones
+  });
+  const docDir = fs.mkdtempSync(path.join(os.tmpdir(), 'form1-zone-docx-'));
+  const docFile = path.join(docDir, 'out.docx');
+  fs.writeFileSync(docFile, Buffer.from(docx));
+  const docXml = execFileSync('python3', ['-c',
+    'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); sys.stdout.write(z.read("word/document.xml").decode("utf-8"))',
+    docFile
+  ], { encoding: 'utf8' });
+  fs.rmSync(docDir, { recursive: true, force: true });
+  assert(docXml.includes('分 Zone 的 Form 1') && docXml.includes('Zone 1') && docXml.includes('未填 Zone'), docXml.slice(0, 400));
+  assert(docXml.includes('Total No. of Trees (A + B) : 8'));
+  assert(docXml.includes('Total No. of Trees (A + B) : 2'), 'Zone 1 total');
+});
+
+test('Shatin Hospital fixture splits A/B per zone with reconciling totals', () => {
+  const fixture = path.join(ROOT, 'test-fixtures', 'shatin-hospital-trees.json');
+  const trees = JSON.parse(fs.readFileSync(fixture, 'utf8')).map(t => tree(t.no, t.sci, t.chi, {
+    dbh: t.dbh, ht: t.ht, spread: t.spread, health: t.health, struct: t.struct,
+    triage: t.triage, remarks: t.remarks, rec: t.rec, complete: t.complete, zone: t.zone
+  }));
+  assert(trees.length === 311, 'fixture rows ' + trees.length);
+  assert(trees.every(t => t.zone && !/^(n\.?a\.?|-|\/)$/i.test(t.zone)), 'fixture zones all filled');
+  const active = trees.filter(t => !api.isRemoved(t.remarks));
+  const expectedActive = { '1': 45, '2': 46, '3': 46, '4': 19, '5': 43, '6': 49, '7': 42 };
+  const activeByZone = {};
+  active.forEach(t => { activeByZone[t.zone] = (activeByZone[t.zone] || 0) + 1; });
+  assert(active.length === 290, 'active ' + active.length);
+  assert(JSON.stringify(activeByZone) === JSON.stringify(expectedActive), JSON.stringify(activeByZone));
+  const { formA, formB } = splitFormAB(active);
+  assert(formA.length + formB.length === active.length, 'combined A+B ' + formA.length + '+' + formB.length);
+  const zones = api.formZoneReports(formA, formB);
+  assert(zones.map(z => z.key).join(',') === '1,2,3,4,5,6,7', zones.map(z => z.key + ':' + z.label).join(','));
+  assert(zones.every(z => z.label === 'Zone ' + z.key));
+  let sumA = 0, sumB = 0;
+  zones.forEach(z => {
+    assert(z.totalAB === expectedActive[z.key], z.label + ' active ' + z.totalAB);
+    assert(z.totalA + z.totalB === z.totalAB);
+    sumA += z.totalA;
+    sumB += z.totalB;
+  });
+  assert(sumA === formA.length && sumB === formB.length, 'zone sums ' + sumA + '+' + sumB + ' vs ' + formA.length + '+' + formB.length);
+
+  const formAView = api.formARows(formA);
+  const sheets = api.formOfficialPasteSheets({ formA, formB, formAView, formBView: api.formBGroups(formB) });
+  const names = sheets.map(s => s.name);
+  assert(names[1] === 'Form 1 A 貼上' && names[2] === 'Form 1 B 貼上');
+  for (let i = 1; i <= 7; i++) {
+    assert(names.includes('Form 1 A 貼上 Z' + i) && names.includes('Form 1 B 貼上 Z' + i), 'missing paste Z' + i);
+  }
+  assert(!names.some(n => n.includes('未填')), names.join(','));
+  const combinedNos = [];
+  const combinedMap = cellMap(sheets[1].xml);
+  for (let r = 1; r <= formA.length; r++) combinedNos.push(combinedMap['D' + r]);
+  assert(combinedNos.filter(Boolean).length === formA.length, 'combined paste A rows');
+  assert(combinedNos.join(',') === formA.map(t => t.no).join(','));
+  const z4 = zones.find(z => z.key === '4');
+  const z4A = cellMap(sheets.find(s => s.name === 'Form 1 A 貼上 Z4').xml);
+  const z4Nos = [];
+  for (let r = 1; r <= z4.totalA; r++) z4Nos.push(z4A['D' + r]);
+  assert(z4Nos.join(',') === z4.formA.map(t => t.no).join(','), z4Nos.join(','));
+  assert(!z4A['D' + (z4.totalA + 1)]);
+  assert(z4A.V1 == null || z4A.V1 === '' || /^\d{2}\/\d{2}\/\d{4}$/.test(z4A.V1), 'padded or blank date ' + z4A.V1);
+  const html = api.form1TablesHtml(formA, formB, formAView, api.formBGroups(formB)) + api.form1ZonesHtml(zones);
+  assert(html.includes('分 Zone 的 Form 1') && html.includes('Zone 4') && html.includes(api.form1TotalAB(290)));
+  assert(html.includes(api.form1TotalAB(19)), 'Zone 4 total on screen');
 });
 
 console.log('passed ' + passed + ' tests');
