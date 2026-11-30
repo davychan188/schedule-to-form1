@@ -97,6 +97,17 @@ function loadApi() {
       formARows,
       formBGroups,
       formPasteSheets,
+      formOfficialPasteSheets,
+      officialTableBSpecies,
+      officialPasteARow,
+      officialPasteBRow,
+      officialMergesA,
+      officialMergesB,
+      formOptionalId,
+      officialCondition,
+      FORM_OFFICIAL_PASTE_A_NAME,
+      FORM_OFFICIAL_PASTE_B_NAME,
+      FORM_OFFICIAL_PASTE_NOTE_NAME,
       formSpeciesText,
       formDatePadded,
       form1TitleLine,
@@ -149,6 +160,15 @@ function cellMap(xml) {
   return map;
 }
 
+function sheetPathByName(xlsx, name) {
+  const wb = unzipEntry(xlsx, 'xl/workbook.xml');
+  const re = /<sheet name="([^"]+)"[^>]*r:id="rId(\d+)"/g;
+  let m;
+  while ((m = re.exec(wb))) {
+    if (m[1] === name) return 'xl/worksheets/sheet' + m[2] + '.xml';
+  }
+  throw new Error('Sheet not found: ' + name + ' in ' + wb);
+}
 function unzipEntry(bytes, innerPath) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'form1-xlsx-'));
   const file = path.join(dir, 'out.xlsx');
@@ -231,6 +251,15 @@ test('display labels are official bilingual (十分差 not 極差; Removal 移�
   assert(api.conditionLabel('Very Poor') === 'Very Poor 十分差');
   assert(api.remedialFormLabel('Cabling, bracing or propping') === 'Cabling, bracing or propping 纜索拉纜或支柱');
   assert(api.remedialFormLabel('Pest/ disease control') === 'Pest/ disease control 病蟲害控制');
+  assert(api.remedialFormLabel('Structural Pruning') === 'Structural Pruning 結構修剪 ', 'official List!X trailing space');
+  assert(api.remedialFormLabel('Structural Pruning 結構修剪') === 'Structural Pruning 結構修剪 ');
+  assert(api.remedialFormLabel('Crown cleaning, Crown reduction') === 'Others 其他: Crown cleaning, Crown reduction');
+  assert(api.remedialFormLabel('Form 2 assessment, Tree removal') === 'Others 其他: Form 2 assessment, Tree removal');
+  assert(api.remedialFormLabel('Re-inspection after 6 months') === 'Others 其他: Re-inspection after 6 months');
+  assert(api.remedialFormLabel('Installation of cobra system') === 'Others 其他: Installation of cobra system');
+  assert(api.remedialFormLabel('Pest control') === 'Pest/ disease control 病蟲害控制');
+  assert(api.remedialFormLabel('-') === '' && api.remedialFormLabel('N.A.') === '' && api.remedialFormLabel('Others 其他:') === '');
+  assert(api.remedialFormLabel('Tree removal') === 'Removal 移除');
   assert(api.triageLabel('N.A.') === 'No 無');
   assert(api.form1TitleLine(api.FORM1_TABLE_A_TITLE).includes('Triage Trees and Trees Require Remedial Actions or Form 2 Assessment'));
   assert(api.form1TitleLine(api.FORM1_TABLE_A_TITLE).includes('分流樹木及需要進行緩減措施 / 表格 2 評估的樹木'));
@@ -347,10 +376,10 @@ test('Private Word and Excel Form 1 sheets use the official titles and labels', 
   assert(/<sheet name="Form 1 A"/.test(wb) && /<sheet name="Form 1 B"/.test(wb), wb);
   assert(/<sheet name="Sheet1"/.test(wb) && /<sheet name="Sheet2"/.test(wb), wb);
   assert(!/Form1_Copy_Sheet1/.test(wb), wb);
-  const xmlA = unzipEntry(xlsx, 'xl/worksheets/sheet3.xml');
-  const xmlB = unzipEntry(xlsx, 'xl/worksheets/sheet4.xml');
-  const xmlS1 = unzipEntry(xlsx, 'xl/worksheets/sheet5.xml');
-  const xmlS2 = unzipEntry(xlsx, 'xl/worksheets/sheet6.xml');
+  const xmlA = unzipEntry(xlsx, sheetPathByName(xlsx, 'Form 1 A'));
+  const xmlB = unzipEntry(xlsx, sheetPathByName(xlsx, 'Form 1 B'));
+  const xmlS1 = unzipEntry(xlsx, sheetPathByName(xlsx, 'Sheet1'));
+  const xmlS2 = unzipEntry(xlsx, sheetPathByName(xlsx, 'Sheet2'));
   const titleA = api.form1TitleLine(api.FORM1_TABLE_A_TITLE);
   const titleB = api.form1TitleLine(api.FORM1_TABLE_B_TITLE);
   assert(xmlA.includes(titleA), xmlA.slice(0, 500));
@@ -398,6 +427,101 @@ test('Construction Excel still has headerless Sheet1/Sheet2 and no Private Form 
   assert(sheets[0].name === 'Sheet1' && sheets[1].name === 'Sheet2');
   const c = cellMap(sheets[0].xml);
   assert(c.L1 === 'Crown cleaning' && c.H1 === 'Fair' && c.M1 === '01/02/2026', JSON.stringify(c));
+});
+
+
+test('Official Sep 2025 paste sheets align to Form!C42 / Form!C51 and stay data-only', () => {
+  const formA = [ficus('T061', {
+    dbh: '140', ht: '9', spread: '2.5', health: 'Very Poor', struct: 'Poor',
+    triage: 'Yellow', rec: 'Tree removal', complete: '28/2/2027', zone: 'A',
+    tmcp: '', x: '832000.125', y: '816000.5'
+  })];
+  const formB = [
+    ficus('T068', { dbh: '180', ht: '2', health: 'Fair', struct: 'Fair' }),
+    deadTree('T107', { dbh: '140', ht: '2.5', health: 'Dead', struct: 'Poor' }),
+    tree('--1', '--', '', { ht: '', health: '', struct: '', rec: '', triage: '' }),
+    tree('--2', '--', '--', { rec: '', triage: '' }),
+    unidentified('T200', { ht: '3', health: 'Dead', struct: 'Poor' })
+  ];
+  const formAView = api.formARows(formA);
+  const formBView = api.formBGroups(formB);
+  const sheets = api.formOfficialPasteSheets({ formA, formB, formAView, formBView });
+  assert(sheets[0].name === api.FORM_OFFICIAL_PASTE_NOTE_NAME, sheets.map(s => s.name).join(','));
+  assert(sheets[1].name === api.FORM_OFFICIAL_PASTE_A_NAME);
+  assert(sheets[2].name === api.FORM_OFFICIAL_PASTE_B_NAME);
+  const xmlA = sheets[1].xml;
+  const xmlB = sheets[2].xml;
+  assert(/<dimension ref="A1:X1"\/>/.test(xmlA), 'Table A paste is C-X aligned from row 1: ' + xmlA.slice(0, 300));
+  assert(/<mergeCell ref="E1:G1"\/>/.test(xmlA) && /<mergeCell ref="J1:K1"\/>/.test(xmlA), xmlA);
+  assert(/<mergeCell ref="N1:O1"\/>/.test(xmlA) && /<mergeCell ref="Q1:R1"\/>/.test(xmlA) && /<mergeCell ref="S1:U1"\/>/.test(xmlA), xmlA);
+  assert(!/Dept\. Tree ID|Tree Species|Sub-total|Zone/.test(xmlA), 'copy range must be data-only');
+  const a = cellMap(xmlA);
+  assert(!a.A1 && !a.B1, 'A/B stay empty so paste can start at A42 or C42, got ' + JSON.stringify(a));
+  assert(!a.C1, 'TMCP blank when schedule has no TMCP id, got ' + a.C1);
+  assert(a.D1 === 'T061', 'Tree No must go in D (Dept. Tree ID), got ' + a.D1);
+  assert(a.E1 === 'Ficus microcarpa細葉榕', a.E1);
+  assert(!a.F1 && !a.G1 && !a.H1 && !a.K1 && !a.O1 && !a.R1, 'merge tails empty: ' + JSON.stringify(a));
+  assert(!a.S1 && !a.T1 && !a.U1, 'S:U specify-others tails empty: ' + JSON.stringify(a));
+  assert(a.I1 === '140' && a.J1 === '9' && a.L1 === '2.5', JSON.stringify(a));
+  assert(a.M1 === 'Large Tree 大樹' && a.N1 === 'Very Poor 十分差' && a.P1 === 'Yellow 黃', JSON.stringify(a));
+  assert(a.Q1 === 'Removal 移除', a.Q1);
+  assert(a.V1 === '28/02/2027', 'padded date, got ' + a.V1);
+  assert(a.W1 === '832000.125' && a.X1 === '816000.5', JSON.stringify(a));
+
+  const b = cellMap(xmlB);
+  assert(/<dimension ref="A1:X\d+"\/>/.test(xmlB), xmlB.slice(0, 200));
+  assert(/<mergeCell ref="C1:I1"\/>/.test(xmlB) && /<mergeCell ref="S1:X1"\/>/.test(xmlB), xmlB);
+  assert(!/App\. Quantity|Sub-total|Tree Species/.test(xmlB), 'B copy range data-only');
+  const species = [];
+  for (let r = 1; r <= 20; r++) if (b['C' + r]) species.push({ c: b['C' + r], m: b['M' + r], n: b['N' + r], q: b['Q' + r], s: b['S' + r], d: b['D' + r] });
+  assert(species.length >= 3, JSON.stringify(species));
+  assert(species.every(row => row.c !== '--' && row.c !== '-'), 'must not paste -- into official Table B: ' + JSON.stringify(species));
+  const deadQty = species.filter(row => /Dead tree|Unidentified/.test(row.c)).reduce((n, row) => n + Number(row.m), 0);
+  assert(deadQty === 4, 'placeholder/dead/unidentified stay in Table B qty, got ' + deadQty + ' ' + JSON.stringify(species));
+  const live = species.find(row => row.c === 'Ficus microcarpa細葉榕');
+  assert(live && live.m === '1' && live.n === '2' && live.q === '2' && live.s === 'Fair 一般', JSON.stringify(live));
+  assert(species.every(row => !row.d), 'B merge tails after C must be empty: ' + JSON.stringify(species));
+  assert(species.every(row => !row.s || /正常|一般|差|死樹/.test(row.s)), 'B condition bilingual: ' + JSON.stringify(species));
+  const dash = species.find(row => row.c.includes('--'));
+  assert(!dash, 'no dash species: ' + JSON.stringify(species));
+});
+
+test('Official paste combined remedial becomes Others; review Excel and Sheet1 stay as specified', () => {
+  const formA = [
+    ficus('T1', { dbh: '200', ht: '10', triage: 'Yellow', rec: 'Crown cleaning, Crown reduction', complete: '28/2/2027', health: 'Fair', struct: 'Fair' }),
+    ficus('T2', { dbh: '180', ht: '8', triage: 'N.A.', rec: 'Keep monitoring', complete: '1/3/2027', health: 'Fair', struct: 'Fair' }),
+    ficus('T3', { dbh: '160', ht: '7', triage: 'Yellow', rec: '-', health: 'Fair', struct: 'Fair' })
+  ];
+  const rows = api.formARows(formA);
+  assert(rows[0].rec === 'Others 其他: Crown cleaning, Crown reduction', rows[0].rec);
+  assert(rows[1].rec === 'Others 其他: Keep monitoring', rows[1].rec);
+  assert(rows[2].rec === '', 'empty / - remedial stays blank, got ' + JSON.stringify(rows[2].rec));
+  assert(rows[0].date === '28/02/2027' && rows[1].date === '01/03/2027', rows.map(r => r.date).join(','));
+  const official = api.formOfficialPasteSheets({ formA, formB: [] });
+  const a = cellMap(official[1].xml);
+  assert(a.Q1 === 'Others 其他: Crown cleaning, Crown reduction', a.Q1);
+  assert(a.Q2 === 'Others 其他: Keep monitoring', a.Q2);
+  assert(!a.Q3, 'Q3 blank, got ' + a.Q3);
+  const old = api.formPasteSheets({ formA, formB: [] });
+  assert(old[0].name === 'Sheet1' && old[1].name === 'Sheet2');
+  const s1 = cellMap(old[0].xml);
+  assert(s1.L1 === 'Crown cleaning', 'old Sheet1 still uses first English official key, got ' + s1.L1);
+  assert(s1.J2 === 'N.A.', 'old Sheet1 triage still N.A., got ' + s1.J2);
+  assert(s1.M1 === '28/02/2027', s1.M1);
+
+  const xlsx = api.buildPrivateXlsx({
+    mode: 'private', project: 'Test', monthYear: '', section5Intro: '', section6Intro: '',
+    species: [], total: 3, triageRows: [], recSummary: [], recTable1: [], recDetails: [],
+    formA, formB: [], formAView: rows, formBView: []
+  });
+  const wb = unzipEntry(xlsx, 'xl/workbook.xml');
+  assert(wb.includes('Form 1 A 貼上') && wb.includes('Form 1 B 貼上') && wb.includes('貼上說明'), wb);
+  assert(wb.includes('Sheet1') && wb.includes('Sheet2') && wb.includes('Form 1 A') && wb.includes('Form 1 B'), wb);
+  const xmlReview = unzipEntry(xlsx, sheetPathByName(xlsx, 'Form 1 A'));
+  assert(xmlReview.includes('Others 其他: Crown cleaning, Crown reduction') && xmlReview.includes('28/02/2027'), xmlReview);
+  const xmlOfficial = unzipEntry(xlsx, sheetPathByName(xlsx, 'Form 1 A 貼上'));
+  const paste = cellMap(xmlOfficial);
+  assert(paste.D1 === 'T1' && paste.Q1 === 'Others 其他: Crown cleaning, Crown reduction' && paste.V1 === '28/02/2027', JSON.stringify(paste));
 });
 
 console.log('passed ' + passed + ' tests');

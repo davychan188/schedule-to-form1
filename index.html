@@ -46,7 +46,7 @@
   <label><input type="radio" name="mode" value="construction" checked> Construction（3.3 及 Section 4）</label>
   <label><input type="radio" name="mode" value="private"> Private（不出 Section 4）</label>
 </div>
-<p class="note">檔案只在你的瀏覽器處理，不會上載到伺服器。Remarks 會對照內建缺陷表；學名及中文名會對照發展局 203 種市區常見樹木清單，並提示大小寫及寫法差異（不會自動改名）。亦會檢查品種是否列於第96章《林務規例》（第96A章）或第586章保護名單。匯出 Excel 包含畫面各表及核對提示；Sheet1、Sheet2 可直接由 A1 複製到 Form 1 的同名工作表。</p>
+<p class="note">檔案只在你的瀏覽器處理，不會上載到伺服器。Remarks 會對照內建缺陷表；學名及中文名會對照發展局 203 種市區常見樹木清單，並提示大小寫及寫法差異（不會自動改名）。亦會檢查品種是否列於第96章《林務規例》（第96A章）或第586章保護名單。匯出 Excel 包含畫面各表及核對提示。Private 模式另有「Form 1 A 貼上」「Form 1 B 貼上」，欄位對齊 2025 年 9 月官方 Form 1（Form!C42／C51）。舊版仍有 Sheet1／Sheet2 的 Form 1，可繼續由 A1 複製到同名工作表。</p>
 <div id="photoPathsBox" class="photo-paths noprint">
   <label for="photoPaths">相片路徑</label>
   <textarea id="photoPaths" placeholder="&quot;R:\Photos\T3_Wound on trunk (1).JPG&quot;&#10;&quot;R:\Photos\T3_Wound on trunk (2).JPG&quot;&#10;&quot;R:\Photos\TG-T0175_Co-dominant branches.jpg&quot;"></textarea>
@@ -5247,6 +5247,7 @@ function treeStatusLabel(t) {
 function formARows(list) {
   return (list || []).map(t => ({
     no: t.no,
+    tmcp: formOptionalId(t.tmcp),
     zone: formZone(t.zone),
     species: formSpeciesText(t.sci, t.chi),
     sci: t.sci,
@@ -5258,8 +5259,41 @@ function formARows(list) {
     condition: overallCondition(t),
     triage: triageLabel(t.triage),
     rec: remedialFormLabel(t.rec),
-    date: formDatePadded(t.complete)
+    date: formDatePadded(t.complete),
+    x: t.x,
+    y: t.y
   }));
+}
+function formOptionalId(v) {
+  const t = s(v);
+  if (!t || /^(n\.?a\.?|-|\/)$/i.test(t)) return '';
+  return t;
+}
+function officialCondition(raw) {
+  const lab = conditionLabel(raw);
+  if (!lab || lab === '-') return '';
+  return lab;
+}
+function selectedDeadLabel() {
+  try {
+    const el = document.querySelector('input[name=dead]:checked');
+    return (el && el.value) || 'Unidentified';
+  } catch (e) {
+    return 'Unidentified';
+  }
+}
+function isSpeciesPlaceholder(v) {
+  return !s(v) || /^(n\.?a\.?|[-–—\/]+)$/i.test(s(v));
+}
+function officialTableBSpecies(g) {
+  const sci = isSpeciesPlaceholder(g && g.sci) ? '' : s(g && g.sci);
+  const chi = isSpeciesPlaceholder(g && g.chi) ? '' : s(g && g.chi);
+  const text = s(g && g.species) || formSpeciesText(sci, chi);
+  if (isSpeciesPlaceholder(text) || isSpeciesPlaceholder(formSpeciesText(sci, chi))) {
+    const lab = applyDeadLabel(sci, chi, selectedDeadLabel());
+    return formSpeciesText(lab.sci, lab.chi);
+  }
+  return text;
 }
 function formBGroups(list) {
   const map = {};
@@ -5340,7 +5374,7 @@ const REMEDIAL_FORM_LABELS = {
   'Crown thinning': 'Crown thinning 樹冠疏理',
   'Crown reduction': 'Crown reduction 縮減樹冠',
   'Crown raising': 'Crown raising 樹冠提升',
-  'Structural Pruning': 'Structural Pruning 結構修剪',
+  'Structural Pruning': 'Structural Pruning 結構修剪 ',
   'Cabling, bracing or propping': 'Cabling, bracing or propping 纜索拉纜或支柱',
   'Pest/ disease control': 'Pest/ disease control 病蟲害控制',
   'Tree removal': 'Removal 移除',
@@ -5366,13 +5400,47 @@ function form1SpeciesRuns(t) {
   if (isItalicSci(sci, chi)) return [{text: sci, i: true}, {text: chi}];
   return formSpeciesText(sci, chi);
 }
+const REMEDIAL_OFFICIAL = [
+  { key: 'Crown cleaning', label: 'Crown cleaning 清理樹冠', re: /crown\s*clean(?:ing)?|清理樹冠/i },
+  { key: 'Crown thinning', label: 'Crown thinning 樹冠疏理', re: /crown\s*thinn(?:ing)?|樹冠疏理|樹冠疎理/i },
+  { key: 'Crown reduction', label: 'Crown reduction 縮減樹冠', re: /crown\s*reduc(?:tion|e)?|縮減樹冠/i },
+  { key: 'Crown raising', label: 'Crown raising 樹冠提升', re: /crown\s*rais(?:ing|e)?|樹冠提升/i },
+  { key: 'Structural Pruning', label: 'Structural Pruning 結構修剪 ', re: /structural\s*prun(?:ing)?|結構修剪/i },
+  { key: 'Cabling, bracing or propping', label: 'Cabling, bracing or propping 纜索拉纜或支柱', re: /cabl(?:e|ing)|brac(?:e|ing)|propp(?:ing)?|纜索|纛索|拉纜|拉纛|支柱/i },
+  { key: 'Pest/ disease control', label: 'Pest/ disease control 病蟲害控制', re: /pest\s*\/?\s*disease\s*control|pest\s*control|disease\s*control|mistletoe|病蟲害/i },
+  { key: 'Removal', label: 'Removal 移除', re: /tree\s*removal|\bremoval\b|\bfell(?:ing)?\b|移除|砍伐/i },
+  { key: 'Form 2 Assessment', label: 'Form 2 Assessment 表格2評估', re: /form\s*2(?:\s*assessment)?|表格\s*2(?:\s*評估)?/i }
+];
+function remedialOfficialParts(raw) {
+  let leftover = s(raw).replace(/\s+/g, ' ').trim();
+  const hits = [];
+  let changed = true;
+  while (changed && leftover) {
+    changed = false;
+    for (const item of REMEDIAL_OFFICIAL) {
+      const m = leftover.match(item.re);
+      if (!m) continue;
+      if (!hits.some(h => h.key === item.key)) hits.push(item);
+      leftover = (leftover.slice(0, m.index) + ' ' + leftover.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim();
+      changed = true;
+      break;
+    }
+  }
+  leftover = leftover.replace(/[,;:\/+&]|\band\b|\bor\b|及|與|以及/gi, ' ').replace(/\s+/g, ' ').trim();
+  return { hits, leftover };
+}
 function remedialFormLabel(raw) {
-  const key = remedialEnglish(raw);
-  if (!key) return '';
-  if (REMEDIAL_FORM_LABELS[key]) return REMEDIAL_FORM_LABELS[key];
-  const t = s(raw);
-  if (/^others\s*其他:?/i.test(t) || /^others:?$/i.test(t) || t === '其他' || t === '其他:') return 'Others 其他:';
-  return 'Others 其他: ' + key;
+  const t = s(raw).replace(/\s+/g, ' ').trim();
+  if (!t || /^(n\.?a\.?|-|\/|no mitigation)$/i.test(t)) return '';
+  const exact = REMEDIAL_OFFICIAL.find(item => item.label === t || item.label.trimEnd() === t);
+  if (exact) return exact.label;
+  if (/^others(\s*其他)?:/i.test(t) || /^others:?$/i.test(t) || t === '其他' || t === '其他:') {
+    const rest = t.replace(/^others(\s*其他)?:?\s*/i, '').replace(/^其他:?\s*/, '');
+    return rest ? 'Others 其他: ' + rest : '';
+  }
+  const { hits, leftover } = remedialOfficialParts(t);
+  if (hits.length === 1 && !leftover) return hits[0].label;
+  return 'Others 其他: ' + t;
 }
 
 function pasteCells(vals) {
@@ -5401,6 +5469,129 @@ function formPasteSheets(rep) {
   return [
     xSheet('Sheet1', a, 13, [12, 28, 14, 10, 10, 10, 8, 14, 8, 12, 8, 28, 14]),
     xSheet('Sheet2', b, 5, [36, 12, 12, 12, 14])
+  ];
+}
+
+const FORM_OFFICIAL_PASTE_A_NAME = 'Form 1 A 貼上';
+const FORM_OFFICIAL_PASTE_B_NAME = 'Form 1 B 貼上';
+const FORM_OFFICIAL_PASTE_NOTE_NAME = '貼上說明';
+const FORM_OFFICIAL_PASTE_A_COLS = 24;
+const FORM_OFFICIAL_PASTE_B_COLS = 24;
+const FORM_OFFICIAL_PASTE_A_WIDTHS = [3, 3, 14, 16, 28, 4, 4, 8, 10, 10, 4, 10, 16, 16, 4, 12, 28, 4, 4, 4, 4, 14, 12, 12];
+const FORM_OFFICIAL_PASTE_B_WIDTHS = [3, 3, 28, 4, 4, 4, 4, 4, 4, 4, 4, 4, 12, 10, 4, 4, 10, 4, 16, 4, 4, 4, 4, 4];
+const FORM_OFFICIAL_PASTE_NOTE_LINES = [
+  'Sep 2025 官方 DEVBTMCP Form 1（工作表只有 Form／List／Data，沒有 Sheet1／Sheet2）貼上方法：',
+  '1. 先在官方 Form 用 Add Rows 按鈕（AddTreeBtn／AddOtherTreesBtn）新增足夠列。Table A 現有一列樣本（Acacia confusa台灣相思），請先刪除或清空再貼上。不可用 Excel「插入列」，必須用表格按鈕，否則命名範圍及驗證不會更新。',
+  '2. 複製本檔「Form 1 A 貼上」工作表的 A1:X（只有資料列，沒有表頭）。貼到官方 Form 的 A42（或只複製 C1:X，貼到 C42）。Tree No 在 D 欄（Dept. Tree ID）；C 欄是 TMCP Tree ID，沒有則留空。A、B 欄刻意留空，以對齊官方表格。',
+  '3. 複製「Form 1 B 貼上」的 A1:X，貼到官方 Form 的 A51（或 C1:X 貼到 C51）。數量在 M 欄，樹高由／至在 N／Q 欄，整體狀況在 S 欄。',
+  '4. 日期已補成 dd/mm/yyyy（例如 28/02/2027），長度必須是 10 個字元。',
+  '5. 若整塊貼上出現「不能更改合併儲存格的一部分」，改為只把有資料的錨點欄逐欄貼上：Table A 為 C、D、E、I、J、L、M、N、P、Q、V、W、X；Table B 為 C、M、N、Q、S。',
+  '6. 官方 TotalA 以 D 欄（Dept. Tree ID）計數，Tree No 一定要在 D 欄，否則 A 小計會是 0。',
+  '舊版仍有 Sheet1／Sheet2 的官方 Form 1，可繼續由本檔同名工作表 A1 複製（英文、無表頭；分流顏色空白仍用 N.A.）。'
+];
+
+function officialPasteEmptyRow(cols) {
+  return Array.from({length: cols}, () => ({v: '', s: 0, t: 's'}));
+}
+function officialPasteSet(cells, col, val) {
+  const idx = col.charCodeAt(0) - 65;
+  if (val === '' || val == null) {
+    cells[idx] = {v: '', s: 0, t: 's'};
+    return;
+  }
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    cells[idx] = {v: val, s: 0, t: 'n'};
+    return;
+  }
+  cells[idx] = {v: s(val), s: 0, t: 's'};
+}
+function officialPasteNum(v) {
+  const n = numVal(v);
+  return n == null ? '' : n;
+}
+function officialMergesA(n) {
+  const out = [];
+  for (let i = 1; i <= n; i++) {
+    out.push('E' + i + ':G' + i, 'J' + i + ':K' + i, 'N' + i + ':O' + i, 'Q' + i + ':R' + i, 'S' + i + ':U' + i);
+  }
+  return out;
+}
+function officialMergesB(n) {
+  const out = [];
+  for (let i = 1; i <= n; i++) {
+    out.push('C' + i + ':I' + i, 'J' + i + ':L' + i, 'N' + i + ':P' + i, 'Q' + i + ':R' + i, 'S' + i + ':X' + i);
+  }
+  return out;
+}
+function officialPasteARow(t) {
+  const cells = officialPasteEmptyRow(FORM_OFFICIAL_PASTE_A_COLS);
+  officialPasteSet(cells, 'C', formOptionalId(t.tmcp));
+  officialPasteSet(cells, 'D', s(t.no));
+  officialPasteSet(cells, 'E', t.species || formSpeciesText(t.sci, t.chi));
+  officialPasteSet(cells, 'I', officialPasteNum(t.dbh));
+  officialPasteSet(cells, 'J', officialPasteNum(t.ht));
+  officialPasteSet(cells, 'L', officialPasteNum(t.spread));
+  officialPasteSet(cells, 'M', t.status || treeStatusLabel(t));
+  officialPasteSet(cells, 'N', officialCondition(t.condition || overallCondition(t)));
+  officialPasteSet(cells, 'P', t.triage && /[黑紅橙黃無]/.test(t.triage) ? t.triage : triageLabel(t.triage));
+  officialPasteSet(cells, 'Q', t.rec != null && t.species != null ? t.rec : remedialFormLabel(t.rec));
+  officialPasteSet(cells, 'V', t.date || formDatePadded(t.complete));
+  officialPasteSet(cells, 'W', officialPasteNum(t.x));
+  officialPasteSet(cells, 'X', officialPasteNum(t.y));
+  return cells;
+}
+function officialPasteBRow(g) {
+  const cells = officialPasteEmptyRow(FORM_OFFICIAL_PASTE_B_COLS);
+  officialPasteSet(cells, 'C', officialTableBSpecies(g));
+  officialPasteSet(cells, 'M', g.n);
+  officialPasteSet(cells, 'N', officialPasteNum(g.from));
+  officialPasteSet(cells, 'Q', officialPasteNum(g.to));
+  officialPasteSet(cells, 'S', officialCondition(g.condition));
+  return cells;
+}
+function officialPasteBGroups(list) {
+  const groups = formBGroups(list || []);
+  const map = {};
+  const order = [];
+  groups.forEach(g => {
+    const species = officialTableBSpecies(g);
+    const k = species.toLowerCase();
+    if (!map[k]) {
+      map[k] = { species, sci: g.sci, chi: g.chi, n: 0, froms: [], tos: [], conds: {}, nonSpecies: !!(g.nonSpecies || isDeadSpecies(g.sci, g.chi) || isSpeciesPlaceholder(g.species) || isSpeciesPlaceholder(formSpeciesText(g.sci, g.chi))) };
+      order.push(k);
+    }
+    map[k].n += g.n;
+    const from = officialPasteNum(g.from);
+    const to = officialPasteNum(g.to);
+    if (from !== '') map[k].froms.push(from);
+    if (to !== '') map[k].tos.push(to);
+    const lab = officialCondition(g.condition);
+    if (lab) map[k].conds[lab] = (map[k].conds[lab] || 0) + g.n;
+  });
+  return order.map(k => {
+    const g = map[k];
+    const entries = Object.entries(g.conds);
+    entries.sort((a, b) => b[1] - a[1] || conditionRank(a[0]) - conditionRank(b[0]));
+    return {
+      species: g.species,
+      sci: g.sci,
+      chi: g.chi,
+      n: g.n,
+      from: g.froms.length ? numOut(Math.min(...g.froms)) : '',
+      to: g.tos.length ? numOut(Math.max(...g.tos)) : '',
+      condition: entries.length ? entries[0][0] : '',
+      nonSpecies: g.nonSpecies
+    };
+  });
+}
+function formOfficialPasteSheets(rep) {
+  const aRows = (rep.formAView || formARows(rep.formA || [])).map(officialPasteARow);
+  const bRows = officialPasteBGroups(rep.formB || []).map(officialPasteBRow);
+  const note = FORM_OFFICIAL_PASTE_NOTE_LINES.map(line => [{v: line, s: 0, t: 's'}]);
+  return [
+    xSheet(FORM_OFFICIAL_PASTE_NOTE_NAME, note, 1, [100]),
+    xSheet(FORM_OFFICIAL_PASTE_A_NAME, aRows, FORM_OFFICIAL_PASTE_A_COLS, FORM_OFFICIAL_PASTE_A_WIDTHS, officialMergesA(aRows.length)),
+    xSheet(FORM_OFFICIAL_PASTE_B_NAME, bRows, FORM_OFFICIAL_PASTE_B_COLS, FORM_OFFICIAL_PASTE_B_WIDTHS, officialMergesB(bRows.length))
   ];
 }
 function checkSheets(rep) {
@@ -6106,7 +6297,7 @@ function xCell(r, c, value, style, type) {
   if (value === '' || value == null) return `<c r="${ref}" s="${style}"/>`;
   return `<c r="${ref}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${xmlEsc(value)}</t></is></c>`;
 }
-function xSheet(name, rows, cols, widths) {
+function xSheet(name, rows, cols, widths, merges) {
   const maxR = rows.length;
   const maxC = cols || 4;
   const dim = `A1:${colLetter(maxC - 1)}${Math.max(maxR, 1)}`;
@@ -6121,6 +6312,9 @@ function xSheet(name, rows, cols, widths) {
   const colXml = (widths && widths.length)
     ? widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')
     : `<col min="1" max="1" width="8" customWidth="1"/><col min="2" max="2" width="42" customWidth="1"/><col min="3" max="3" width="28" customWidth="1"/><col min="4" max="4" width="14" customWidth="1"/>`;
+  const mergeXml = (merges && merges.length)
+    ? `<mergeCells count="${merges.length}">${merges.map(ref => `<mergeCell ref="${ref}"/>`).join('')}</mergeCells>`
+    : '';
   return {name, xml: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <dimension ref="${dim}"/>
@@ -6128,6 +6322,7 @@ function xSheet(name, rows, cols, widths) {
   <sheetFormatPr defaultRowHeight="15"/>
   <cols>${colXml}</cols>
   <sheetData>${sheetData}</sheetData>
+  ${mergeXml}
 </worksheet>`};
 }
 function xTableRows(startTitle, rows, total) {
@@ -6332,6 +6527,7 @@ function buildPrivateXlsx(rep) {
     xSheet('Section 6', s6, 3, [42, 16, 60]),
     xSheet('Form 1 A', sA, 11, [18, 8, 36, 10, 14, 16, 18, 22, 14, 32, 18]),
     xSheet('Form 1 B', sB, 5, [36, 22, 16, 12, 20]),
+    ...formOfficialPasteSheets(rep),
     ...checkSheets(rep),
     ...formPasteSheets(rep)
   ]);
@@ -6433,6 +6629,17 @@ function run(file) {
       source: find('tprp/new','tprp','newly found','new found'),
       complete: find('completion','anticipated','預計完成'),
       status: find('tree status','樹木類別'),
+      tmcp: find('tmcp'),
+      x: combined.findIndex(t => {
+        const v = String(t || '').toLowerCase();
+        if (/\beasting\b|東距/.test(v)) return true;
+        return /(coord|座標|坐標)/.test(v) && /(^|\s)x(\s|$)|座標x|坐標x|x座標|x坐標/.test(v);
+      }),
+      y: combined.findIndex(t => {
+        const v = String(t || '').toLowerCase();
+        if (/\bnorthing\b|北距/.test(v)) return true;
+        return /(coord|座標|坐標)/.test(v) && /(^|\s)y(\s|$)|座標y|坐標y|y座標|y坐標/.test(v);
+      })
     };
     const dataStart = h2.some(v => /scientific|chinese|dbh/.test(v)) ? hr+2 : hr+1;
     const deadAs = document.querySelector('input[name=dead]:checked').value;
@@ -6459,7 +6666,9 @@ function run(file) {
       trees.push({ no, sci, chi, dbh: s(r[c.dbh]), ht: s(r[c.ht]), spread: s(r[c.sp]),
         health: s(r[c.health]), struct: s(r[c.struct]), triage: s(r[c.triage]),
         remarks, rec, zone: s(r[c.zone]), source: s(r[c.source]),
-        complete: c.complete >= 0 ? r[c.complete] : '', status: c.status >= 0 ? s(r[c.status]) : '' });
+        complete: c.complete >= 0 ? r[c.complete] : '', status: c.status >= 0 ? s(r[c.status]) : '',
+        tmcp: c.tmcp >= 0 && c.tmcp !== c.no ? s(r[c.tmcp]) : '',
+        x: c.x >= 0 ? r[c.x] : '', y: c.y >= 0 ? r[c.y] : '' });
     }
     const remarkMismatches = collectRemarkMismatches(trees);
     const postureConflicts = collectPostureConflicts(trees);
@@ -6734,6 +6943,7 @@ function run(file) {
       <tr><td colspan="5">${esc(form1SubtotalB(formB.length))}</td></tr>
       </table>
       <p>${esc(form1TotalAB(formA.length + formB.length))}</p>
+      <p class="note">2025 年 9 月官方 Form 1（只有 Form／List／Data，沒有 Sheet1／Sheet2）：請用匯出 Excel 的「Form 1 A 貼上」「Form 1 B 貼上」。先在官方表格用 Add Rows 新增足夠列並清空 Table A 樣本列，再複製 A1 起的資料，貼到 Form!A42（Table A）及 Form!A51（Table B）。Tree No 在 D 欄。若合併儲存格貼上出錯，改為逐欄貼到錨點格。舊版有 Sheet1／Sheet2 的 Form 1，仍可複製同名工作表。</p>
       <p class="note">品種摘要見 Section 5。有效總數 ${active.length}（已排除 Removed）。TPRP ${tprpN}／新發現 ${newN}。工作表：${esc(usedSheet)}</p>
       </div>
     `;
