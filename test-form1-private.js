@@ -1,0 +1,403 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const vm = require('vm');
+const { execFileSync } = require('child_process');
+
+const ROOT = __dirname;
+const HTML = path.join(ROOT, 'index.html');
+const extractedPath = path.join(os.tmpdir(), 'schedule-to-form1-form1-private-script.js');
+
+function extractInlineScript(html) {
+  const re = /<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g;
+  let m, last = '';
+  while ((m = re.exec(html))) {
+    const tag = m[0].slice(0, m[0].indexOf('>'));
+    if (/\ssrc\s*=/.test(tag)) continue;
+    last = m[1];
+  }
+  if (!last) throw new Error('No inline script found in index.html');
+  return last;
+}
+
+function makeEl(id, extras) {
+  return Object.assign({
+    id,
+    value: '',
+    classList: { add() {}, remove() {}, contains() { return false; } },
+    style: {},
+    files: [],
+    innerHTML: '',
+    onclick: null,
+    addEventListener() {},
+    click() {},
+    querySelector() { return null; },
+    querySelectorAll() { return [] }
+  }, extras || {});
+}
+
+function loadApi() {
+  const html = fs.readFileSync(HTML, 'utf8');
+  const script = extractInlineScript(html);
+  fs.writeFileSync(extractedPath, script);
+  execFileSync(process.execPath, ['--check', extractedPath], { stdio: 'pipe' });
+
+  const els = {
+    drop: makeEl('drop'),
+    file: makeEl('file'),
+    photoPathsBox: makeEl('photoPathsBox'),
+    photoPaths: makeEl('photoPaths'),
+    photoRemarksOut: makeEl('photoRemarksOut'),
+    similarDefectOut: makeEl('similarDefectOut'),
+    out: makeEl('out'),
+    project: makeEl('project'),
+    extraGroups: makeEl('extraGroups')
+  };
+  const radios = [
+    Object.assign(makeEl('deadU'), { name: 'dead', value: 'Unidentified', checked: true }),
+    Object.assign(makeEl('deadD'), { name: 'dead', value: 'Dead tree', checked: false }),
+    Object.assign(makeEl('modeC'), { name: 'mode', value: 'construction', checked: true }),
+    Object.assign(makeEl('modeP'), { name: 'mode', value: 'private', checked: false })
+  ];
+  const document = {
+    getElementById(id) { return els[id] || makeEl(id); },
+    querySelectorAll(sel) {
+      if (String(sel).includes('name=dead') || String(sel).includes('name=mode')) return radios;
+      return [];
+    },
+    querySelector() { return radios[0]; }
+  };
+  const sandbox = {
+    document, console, setTimeout, clearTimeout,
+    Number, String, Array, Map, Set, Object, Math, JSON,
+    parseInt, parseFloat, isNaN, Infinity, Date, RegExp, Error, Uint8Array, TextEncoder,
+    Blob: function () {}, FileReader: function () {}, XLSX: {}
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  sandbox.self = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(script + `
+    globalThis.__API = {
+      isRemoved,
+      isDeadSpecies,
+      isNonSpeciesRow,
+      isItalicSci,
+      countIdentifiedSpecies,
+      treeStatusLabel,
+      overallCondition,
+      conditionLabel,
+      conditionEnglish,
+      triageLabel,
+      triageEnglish,
+      remedialEnglish,
+      remedialFormLabel,
+      formARows,
+      formBGroups,
+      formPasteSheets,
+      formSpeciesText,
+      formDatePadded,
+      form1TitleLine,
+      form1TitleHtml,
+      form1SubtotalA,
+      form1SubtotalB,
+      form1TotalAB,
+      form1SpeciesRuns,
+      FORM1_TABLE_A_TITLE,
+      FORM1_TABLE_B_TITLE,
+      FORM1_SUBTOTAL_A_LABEL,
+      FORM1_SUBTOTAL_B_LABEL,
+      FORM1_TOTAL_AB_LABEL,
+      FORM1_TABLE_A_HEADERS,
+      FORM1_TABLE_B_HEADERS,
+      REMEDIAL_FORM_LABELS,
+      buildPrivateDocx,
+      buildPrivateXlsx,
+      buildXlsx,
+      sciSpan
+    };
+  `, sandbox);
+  return { api: sandbox.__API, els };
+}
+
+function assert(cond, msg) {
+  if (!cond) throw new Error(msg);
+}
+
+function tree(no, sci, chi, extra) {
+  return Object.assign({
+    no, sci, chi, remarks: '', rec: '', triage: '', zone: '', source: '',
+    dbh: '', ht: '', spread: '', health: '', struct: '', complete: '', status: ''
+  }, extra || {});
+}
+
+function splitFormAB(active) {
+  const formA = active.filter(t => /yellow|orange|red|black/i.test(t.triage) || (t.rec && !/^(n\.?a\.?|-|no mitigation)/i.test(t.rec)));
+  const formB = active.filter(t => !formA.includes(t));
+  return { formA, formB };
+}
+
+function cellMap(xml) {
+  const map = {};
+  const re = /<c r="([A-Z]+)(\d+)"[^>]*>(?:<v>([^<]*)<\/v>|<is><t(?: xml:space="preserve")?>([^<]*)<\/t><\/is>)?<\/c>/g;
+  let m;
+  while ((m = re.exec(xml))) {
+    map[m[1] + m[2]] = m[3] != null && m[3] !== undefined && m[0].includes('<v>') ? m[3] : (m[4] || '');
+  }
+  return map;
+}
+
+function unzipEntry(bytes, innerPath) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'form1-xlsx-'));
+  const file = path.join(dir, 'out.xlsx');
+  fs.writeFileSync(file, Buffer.from(bytes));
+  const out = execFileSync('python3', ['-c',
+    'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); sys.stdout.write(z.read(sys.argv[2]).decode("utf-8"))',
+    file, innerPath
+  ], { encoding: 'utf8' });
+  fs.rmSync(dir, { recursive: true, force: true });
+  return out;
+}
+
+const { api } = loadApi();
+let passed = 0;
+function test(name, fn) {
+  fn();
+  passed++;
+  console.log('ok  ' + name);
+}
+
+const ficus = (no, extra) => tree(no, 'Ficus microcarpa', '細葉榕', extra);
+const deadTree = (no, extra) => tree(no, 'Dead tree', '死樹', extra);
+const unidentified = (no, extra) => tree(no, 'Unidentified', 'Unidentified', extra);
+
+test('Table A includes triage, remedial, and Form 2 — not removal-only', () => {
+  const active = [
+    ficus('T1', { triage: 'Yellow', rec: 'N.A.', ht: '4', dbh: '200' }),
+    ficus('T2', { triage: 'Orange', rec: '', ht: '5', dbh: '220' }),
+    ficus('T3', { triage: 'Red', rec: 'Crown cleaning', ht: '6', dbh: '240' }),
+    ficus('T4', { triage: 'Black', rec: 'Tree removal', ht: '3', dbh: '180' }),
+    ficus('T5', { triage: 'N.A.', rec: 'Crown reduction', ht: '4', dbh: '160' }),
+    ficus('T6', { triage: '', rec: 'Form 2 Assessment', ht: '5', dbh: '170' }),
+    ficus('T7', { triage: 'N.A.', rec: 'Structural Pruning', ht: '4', dbh: '150' }),
+    ficus('T8', { triage: '', rec: '', ht: '4', dbh: '140' }),
+    ficus('T9', { triage: 'N.A.', rec: 'no mitigation', ht: '4', dbh: '140' })
+  ];
+  const { formA, formB } = splitFormAB(active);
+  const nosA = formA.map(t => t.no).sort();
+  assert(nosA.join(',') === 'T1,T2,T3,T4,T5,T6,T7', 'Table A nos ' + nosA.join(','));
+  assert(formB.map(t => t.no).sort().join(',') === 'T8,T9', 'Table B should be the non-triage / no-action trees');
+  assert(formA.length + formB.length === active.length, 'A+B must equal active');
+  assert(formA.some(t => /Form 2/i.test(t.rec)), 'Form 2 must stay in Table A');
+  assert(formA.some(t => /Crown reduction/i.test(t.rec)), 'pruning must stay in Table A');
+  assert(formA.filter(t => /Yellow|Orange|Red|Black/i.test(t.triage)).length === 4, 'all triage colours in A');
+});
+
+test('Tree Status uses official size rule, not triage colour, and keeps OVT / Stonewall', () => {
+  assert(api.treeStatusLabel(ficus('T061', { dbh: '140', ht: '9', triage: 'Yellow' })) === 'Large Tree 大樹', 'T061 height 9');
+  assert(api.treeStatusLabel(ficus('T068', { dbh: '180', ht: '2', triage: 'N.A.' })) === 'Other Trees 其他樹木', 'T068');
+  assert(api.treeStatusLabel(ficus('T115', { dbh: '280', ht: '7.5', triage: 'Yellow' })) === 'Other Trees 其他樹木', 'T115 must not become Large just because triage is Yellow');
+  assert(api.treeStatusLabel(ficus('T500', { dbh: '500', ht: '8', triage: '' })) === 'Large Tree 大樹', 'DBH 500');
+  assert(api.treeStatusLabel(ficus('T499', { dbh: '499', ht: '8.9' })) === 'Other Trees 其他樹木', 'just under both thresholds');
+  assert(api.treeStatusLabel(ficus('TOVT', { dbh: '200', ht: '4', status: 'OVT', triage: 'Yellow' })) === 'OVT 古樹名木');
+  assert(api.treeStatusLabel(ficus('TSW', { dbh: '200', ht: '4', remarks: 'Stonewall tree' })) === 'Stonewall Tree 石牆樹');
+  assert(api.treeStatusLabel(ficus('T古', { dbh: '100', ht: '3', remarks: '古樹名木' })) === 'OVT 古樹名木');
+  const row = api.formARows([ficus('T115', { dbh: '280', ht: '7.5', triage: 'Yellow', rec: 'N.A.' })])[0];
+  assert(row.status === 'Other Trees 其他樹木', row.status);
+  assert(row.triage === 'Yellow 黃', row.triage);
+});
+
+test('display labels are official bilingual (十分差 not 極差; Removal 移除)', () => {
+  const rows = api.formARows([
+    ficus('T1', { health: 'Very Poor', struct: 'Poor', triage: 'Yellow', rec: 'Tree removal', complete: '2025-6-30', dbh: '140', ht: '9' }),
+    ficus('T2', { health: 'Fair', struct: 'Very Poor', triage: 'N.A.', rec: 'Crown cleaning', complete: '5/7/2025', dbh: '180', ht: '2' }),
+    ficus('T3', { health: 'Dead', struct: 'Poor', triage: 'Black', rec: 'Form 2 Assessment', complete: '1/1/2026', dbh: '150', ht: '3' }),
+    ficus('T4', { health: 'Normal', struct: 'Fair', triage: 'Orange', rec: 'Crown thinning 樹冠疎理', dbh: '200', ht: '4' }),
+    ficus('T5', { health: 'Poor', struct: 'Fair', triage: 'Red', rec: 'Keep monitoring', dbh: '210', ht: '5' })
+  ]);
+  assert(rows[0].condition === 'Very Poor 十分差', rows[0].condition);
+  assert(!/極差/.test(rows.map(r => r.condition).join(' ')), 'must not use the Python typo 極差');
+  assert(rows[0].rec === 'Removal 移除', rows[0].rec);
+  assert(rows[1].rec === 'Crown cleaning 清理樹冠', rows[1].rec);
+  assert(rows[2].rec === 'Form 2 Assessment 表格2評估', rows[2].rec);
+  assert(rows[2].condition === 'Dead Tree 死樹', rows[2].condition);
+  assert(rows[3].rec === 'Crown thinning 樹冠疏理', rows[3].rec);
+  assert(rows[4].rec === 'Others 其他: Keep monitoring', rows[4].rec);
+  assert(rows[0].date === '30/06/2025', 'padded date ' + rows[0].date);
+  assert(rows[1].date === '05/07/2025', rows[1].date);
+  assert(rows[0].species === 'Ficus microcarpa細葉榕', rows[0].species);
+  assert(api.conditionLabel('Very Poor') === 'Very Poor 十分差');
+  assert(api.remedialFormLabel('Cabling, bracing or propping') === 'Cabling, bracing or propping 纜索拉纜或支柱');
+  assert(api.remedialFormLabel('Pest/ disease control') === 'Pest/ disease control 病蟲害控制');
+  assert(api.triageLabel('N.A.') === 'No 無');
+  assert(api.form1TitleLine(api.FORM1_TABLE_A_TITLE).includes('Triage Trees and Trees Require Remedial Actions or Form 2 Assessment'));
+  assert(api.form1TitleLine(api.FORM1_TABLE_A_TITLE).includes('分流樹木及需要進行緩減措施 / 表格 2 評估的樹木'));
+  assert(api.form1TitleLine(api.FORM1_TABLE_B_TITLE).includes('Non-Triage Trees - trees do not need further actions'));
+  assert(api.form1TitleLine(api.FORM1_TABLE_B_TITLE).includes('其他樹木（非分流樹木 - 無需進一步行動的樹木）'));
+  assert(api.form1SubtotalA(6) === 'Sub-total No. of Trees in Table (A): 6');
+  assert(api.form1SubtotalB(119) === 'Sub-total No. of Trees in Table (B): 119');
+  assert(api.form1TotalAB(125) === 'Total No. of Trees (A + B) : 125');
+  assert(!/極差/.test(api.FORM1_TABLE_A_TITLE + api.form1TitleHtml(api.FORM1_TABLE_A_TITLE)));
+});
+
+test('Sheet1 stays headerless English paste with H = overall condition', () => {
+  const formA = [
+    ficus('T1', {
+      chi: '細葉榕', dbh: '140', ht: '9', spread: '2.5',
+      health: 'Fair', struct: 'Very Poor', triage: 'Yellow',
+      rec: 'Tree removal', complete: '2025-6-30', remarks: 'Severely sparse foliage'
+    })
+  ];
+  const formB = [
+    ficus('T8', { ht: '6', health: 'Normal', struct: 'Normal', rec: '', triage: '' }),
+    deadTree('T9', { ht: '4', health: 'Dead', struct: 'Poor', rec: '', triage: '' })
+  ];
+  const sheets = api.formPasteSheets({ formA, formB });
+  assert(sheets[0].name === 'Sheet1' && sheets[1].name === 'Sheet2', sheets.map(s => s.name).join(','));
+  const s1 = sheets[0].xml;
+  const s2 = sheets[1].xml;
+  assert(/<dimension ref="A1:M1"\/>/.test(s1), 'Sheet1 headerless A1, 13 cols, 1 data row: ' + s1.slice(0, 300));
+  assert(/<dimension ref="A1:E2"\/>/.test(s2), 'Sheet2 headerless 2 groups: ' + s2.slice(0, 300));
+  assert(!/Dept\. Tree ID|Tree Species|Scientific Name|Instruction|Form1_Copy_Sheet1/.test(s1 + s2), 'no headers or Python copy-sheet names');
+  const c = cellMap(s1);
+  assert(c.A1 === 'T1' && c.B1 === 'Ficus microcarpa' && c.C1 === '細葉榕', JSON.stringify(c));
+  assert(c.D1 === '140' && c.E1 === '9' && c.F1 === '2.5', JSON.stringify(c));
+  assert(c.G1 === 'Fair', 'G is Health English, got ' + c.G1);
+  assert(c.H1 === 'Very Poor', 'H must be overall (worst of health/structure), got ' + c.H1);
+  assert(c.H1 !== 'Poor' && c.H1 !== 'Fair', 'H must not be structure or health alone');
+  assert(c.J1 === 'Yellow', c.J1);
+  assert(c.K1 === 'Severely sparse foliage', c.K1);
+  assert(c.L1 === 'Tree removal', 'Sheet1 L stays English official key, got ' + c.L1);
+  assert(c.L1 !== 'Removal 移除', 'display bilingual label must not leak into paste L');
+  assert(c.M1 === '30/06/2025', c.M1);
+  const c2 = cellMap(s2);
+  const conditions = [c2.E1, c2.E2];
+  assert(conditions.includes('Normal') && conditions.includes('Dead'), 'Sheet2 E English: ' + conditions.join(','));
+  assert(c2.A1 === 'Dead tree死樹' || c2.A2 === 'Dead tree死樹', JSON.stringify(c2));
+});
+
+test('A+B equals active total; Private excludes only exact Removed', () => {
+  const trees = [
+    ficus('T1', { triage: 'Yellow', rec: 'Crown cleaning', remarks: 'Removed main trunk' }),
+    ficus('T2', { triage: '', rec: '', remarks: 'Removed' }),
+    ficus('T3', { triage: '', rec: '', remarks: 'removed.' }),
+    ficus('T4', { triage: '', rec: '', remarks: 'Duplicate, Removed' }),
+    ficus('T5', { triage: '', rec: '', remarks: 'removed in 2026' }),
+    ficus('T6', { triage: 'N.A.', rec: '-', remarks: 'Out of LOT' }),
+    ficus('T7', { triage: '', rec: '', remarks: 'Construction area' })
+  ];
+  assert(api.isRemoved(trees[0].remarks) === false, 'Removed main trunk must stay counted');
+  assert(api.isRemoved(trees[1].remarks) === true, 'exact Removed');
+  assert(api.isRemoved(trees[2].remarks) === true, 'removed.');
+  assert(api.isRemoved(trees[3].remarks) === true, 'Removed as a split item');
+  assert(api.isRemoved(trees[4].remarks) === false, 'removed in 2026 is not exact Removed');
+  assert(api.isRemoved(trees[5].remarks) === false, 'Out of LOT is not Removed');
+  assert(api.isRemoved(trees[6].remarks) === false, 'Construction area is not Removed');
+  const privateActive = trees.filter(t => !api.isRemoved(t.remarks));
+  assert(privateActive.map(t => t.no).join(',') === 'T1,T5,T6,T7', privateActive.map(t => t.no).join(','));
+  const { formA, formB } = splitFormAB(privateActive);
+  assert(formA.length + formB.length === privateActive.length);
+  assert(formA.map(t => t.no).join(',') === 'T1', 'only the triage/remedial tree in A among remaining');
+});
+
+test('Dead tree / Unidentified stay in Table B totals but are not a species', () => {
+  const active = [
+    ficus('T1', { triage: 'Yellow', rec: 'Crown cleaning', ht: '8' }),
+    ficus('T2', { triage: '', rec: '', ht: '7' }),
+    deadTree('T3', { triage: '', rec: '', ht: '5' }),
+    unidentified('T4', { triage: '', rec: '', ht: '4' })
+  ];
+  const { formA, formB } = splitFormAB(active);
+  assert(formA.length + formB.length === 4);
+  assert(api.countIdentifiedSpecies(active) === 1);
+  const groups = api.formBGroups(formB);
+  const qty = groups.reduce((n, g) => n + g.n, 0);
+  assert(qty === formB.length, 'B quantity ' + qty);
+  assert(groups.filter(g => !g.nonSpecies).length === 1);
+  assert(groups.filter(g => g.nonSpecies).length === 2);
+  assert(groups.some(g => g.sci === 'Dead tree' && g.n === 1));
+  assert(groups.some(g => g.sci === 'Unidentified' && g.n === 1));
+  const runsLive = api.form1SpeciesRuns(groups.find(g => g.sci === 'Ficus microcarpa'));
+  const runsDead = api.form1SpeciesRuns(groups.find(g => g.sci === 'Dead tree'));
+  assert(Array.isArray(runsLive) && runsLive[0].i === true && runsLive[0].text === 'Ficus microcarpa', JSON.stringify(runsLive));
+  assert(typeof runsDead === 'string' && runsDead === 'Dead tree死樹', runsDead);
+  assert(api.isItalicSci('Ficus microcarpa', '細葉榕'));
+  assert(!api.isItalicSci('Dead tree', '死樹'));
+  assert(!api.isItalicSci('Unidentified', 'Unidentified'));
+});
+
+test('Private Word and Excel Form 1 sheets use the official titles and labels', () => {
+  const formA = [ficus('T061', {
+    dbh: '140', ht: '9', spread: '2.5', health: 'Very Poor', struct: 'Poor',
+    triage: 'Yellow', rec: 'Tree removal', complete: '30/6/2025', zone: 'A'
+  })];
+  const formB = [
+    ficus('T068', { dbh: '180', ht: '2', health: 'Fair', struct: 'Fair' }),
+    deadTree('T107', { dbh: '140', ht: '2.5', health: 'Dead', struct: 'Poor' })
+  ];
+  const { formA: a, formB: b } = splitFormAB(formA.concat(formB));
+  assert(a.length === 1 && b.length === 2, 'population');
+  const formAView = api.formARows(formA);
+  const formBView = api.formBGroups(formB);
+  const rep = { mode: 'private', project: 'Test', monthYear: 'June 2025', section5Intro: '', section6Intro: '', species: [], total: 3, triageRows: [], recSummary: [], recTable1: [], recDetails: [], formA, formB, formAView, formBView };
+  const xlsx = api.buildPrivateXlsx(rep);
+  const wb = unzipEntry(xlsx, 'xl/workbook.xml');
+  assert(/<sheet name="Form 1 A"/.test(wb) && /<sheet name="Form 1 B"/.test(wb), wb);
+  assert(/<sheet name="Sheet1"/.test(wb) && /<sheet name="Sheet2"/.test(wb), wb);
+  assert(!/Form1_Copy_Sheet1/.test(wb), wb);
+  const xmlA = unzipEntry(xlsx, 'xl/worksheets/sheet3.xml');
+  const xmlB = unzipEntry(xlsx, 'xl/worksheets/sheet4.xml');
+  const xmlS1 = unzipEntry(xlsx, 'xl/worksheets/sheet5.xml');
+  const xmlS2 = unzipEntry(xlsx, 'xl/worksheets/sheet6.xml');
+  const titleA = api.form1TitleLine(api.FORM1_TABLE_A_TITLE);
+  const titleB = api.form1TitleLine(api.FORM1_TABLE_B_TITLE);
+  assert(xmlA.includes(titleA), xmlA.slice(0, 500));
+  assert(xmlB.includes(titleB), xmlB.slice(0, 500));
+  assert(xmlA.includes('Sub-total No. of Trees in Table (A): 1'), xmlA);
+  assert(xmlB.includes('Sub-total No. of Trees in Table (B): 2'), xmlB);
+  assert(xmlA.includes('Total No. of Trees (A + B) : 3'), xmlA);
+  assert(xmlB.includes('Total No. of Trees (A + B) : 3'), xmlB);
+  assert(xmlA.includes('Removal 移除') && xmlA.includes('Very Poor 十分差') && xmlA.includes('Large Tree 大樹'), xmlA);
+  assert(!/極差/.test(xmlA), 'no typo 極差');
+  assert(/<dimension ref="A1:M1"\/>/.test(xmlS1), xmlS1.slice(0, 200));
+  const paste = cellMap(xmlS1);
+  assert(paste.A1 === 'T061' && paste.H1 === 'Very Poor' && paste.L1 === 'Tree removal' && paste.M1 === '30/06/2025', JSON.stringify(paste));
+  assert(!/Tree No|Dept\. Tree ID/.test(xmlS1 + xmlS2), 'paste sheets stay headerless');
+
+  const docx = api.buildPrivateDocx(rep);
+  const docDir = fs.mkdtempSync(path.join(os.tmpdir(), 'form1-docx-'));
+  const docFile = path.join(docDir, 'out.docx');
+  fs.writeFileSync(docFile, Buffer.from(docx));
+  const docXml = execFileSync('python3', ['-c',
+    'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); sys.stdout.write(z.read("word/document.xml").decode("utf-8"))',
+    docFile
+  ], { encoding: 'utf8' });
+  fs.rmSync(docDir, { recursive: true, force: true });
+  assert(docXml.includes('Triage Trees and Trees Require Remedial Actions or Form 2 Assessment'), docXml.slice(0, 500));
+  assert(docXml.includes('分流樹木及需要進行緩減措施 / 表格 2 評估的樹木'), 'missing official A Chinese title');
+  assert(docXml.includes('Non-Triage Trees - trees do not need further actions'), 'missing official B title');
+  assert(docXml.includes('其他樹木（非分流樹木 - 無需進一步行動的樹木）'), 'missing official B Chinese title');
+  assert(docXml.includes('Sub-total No. of Trees in Table (A): 1'));
+  assert(docXml.includes('Sub-total No. of Trees in Table (B): 2'));
+  assert(docXml.includes('Total No. of Trees (A + B) : 3'));
+  assert(docXml.includes('Removal 移除') && docXml.includes('Very Poor 十分差'));
+  assert(!/極差/.test(docXml));
+  const liveRun = docXml.match(/<w:r>(?:<w:rPr>[\s\S]*?<\/w:rPr>)?<w:t xml:space="preserve">Ficus microcarpa<\/w:t><\/w:r>/);
+  assert(liveRun && /<w:i\/>/.test(liveRun[0]), liveRun && liveRun[0]);
+  const deadRun = docXml.match(/<w:r>(?:<w:rPr>[\s\S]*?<\/w:rPr>)?<w:t xml:space="preserve">Dead tree死樹<\/w:t><\/w:r>/);
+  assert(deadRun && !/<w:i\/>/.test(deadRun[0]), deadRun && deadRun[0]);
+  assert(docXml.includes('Dead tree死樹'), 'Table B should concat Dead tree without a space');
+});
+
+test('Construction Excel still has headerless Sheet1/Sheet2 and no Private Form 1 body change hook', () => {
+  const formA = [ficus('T1', { triage: 'Yellow', rec: 'Crown cleaning', health: 'Fair', struct: 'Fair', dbh: '200', ht: '10', complete: '1/2/2026' })];
+  const formB = [ficus('T2', { ht: '6', health: 'Normal', struct: 'Normal' })];
+  const sheets = api.formPasteSheets({ formA, formB });
+  assert(sheets[0].name === 'Sheet1' && sheets[1].name === 'Sheet2');
+  const c = cellMap(sheets[0].xml);
+  assert(c.L1 === 'Crown cleaning' && c.H1 === 'Fair' && c.M1 === '01/02/2026', JSON.stringify(c));
+});
+
+console.log('passed ' + passed + ' tests');

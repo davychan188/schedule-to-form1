@@ -5239,9 +5239,9 @@ function treeStatusLabel(t) {
   const blob = raw + ' ' + s(t.remarks);
   if (/stonewall|石牆/i.test(blob)) return 'Stonewall Tree 石牆樹';
   if (/\bovt\b|古樹名木/i.test(blob)) return 'OVT 古樹名木';
-  if (/other trees|其他樹木/i.test(raw)) return 'Other Trees 其他樹木';
-  if (/large tree|大樹/i.test(raw)) return 'Large Tree 大樹';
-  if (/yellow|orange|red/i.test(t.triage)) return 'Large Tree 大樹';
+  const dbh = numVal(t.dbh);
+  const ht = numVal(t.ht);
+  if ((dbh != null && dbh >= 500) || (ht != null && ht >= 9)) return 'Large Tree 大樹';
   return 'Other Trees 其他樹木';
 }
 function formARows(list) {
@@ -5257,8 +5257,8 @@ function formARows(list) {
     status: treeStatusLabel(t),
     condition: overallCondition(t),
     triage: triageLabel(t.triage),
-    rec: s(t.rec),
-    date: formDate(t.complete)
+    rec: remedialFormLabel(t.rec),
+    date: formDatePadded(t.complete)
   }));
 }
 function formBGroups(list) {
@@ -5317,16 +5317,64 @@ function remedialEnglish(raw) {
   if (!t || /^(n\.?a\.?|-|\/|no mitigation)$/i.test(t)) return '';
   const k = t.toLowerCase();
   if (/crown\s*clean|清理樹冠/.test(k)) return 'Crown cleaning';
-  if (/crown\s*thinn|樹冠疏理/.test(k)) return 'Crown thinning';
+  if (/crown\s*thinn|樹冠疏理|樹冠疎理/.test(k)) return 'Crown thinning';
   if (/crown\s*reduc|縮減樹冠/.test(k)) return 'Crown reduction';
   if (/crown\s*rais|樹冠提升/.test(k)) return 'Crown raising';
   if (/structural\s*prun|結構修剪/.test(k)) return 'Structural Pruning';
-  if (/cabl|brac|propp|纜索|拉纜|支柱/.test(k)) return 'Cabling, bracing or propping';
+  if (/cabl|brac|propp|纜索|纛索|拉纜|拉纛|支柱/.test(k)) return 'Cabling, bracing or propping';
   if (/pest|disease|mistletoe|病蟲害/.test(k)) return 'Pest/ disease control';
   if (/form\s*2|表格\s*2/.test(k)) return 'Form 2 Assessment';
   if (/remov|移除|砍伐/.test(k)) return 'Tree removal';
   return t;
 }
+
+const FORM1_TABLE_A_TITLE = '(A) Triage Trees and Trees Require Remedial Actions or Form 2 Assessment  \n分流樹木及需要進行緩減措施 / 表格 2 評估的樹木';
+const FORM1_TABLE_B_TITLE = '(B) Other Trees (Non-Triage Trees - trees do not need further actions)\n其他樹木（非分流樹木 - 無需進一步行動的樹木）';
+const FORM1_SUBTOTAL_A_LABEL = 'Sub-total No. of Trees in Table (A):';
+const FORM1_SUBTOTAL_B_LABEL = 'Sub-total No. of Trees in Table (B):';
+const FORM1_TOTAL_AB_LABEL = 'Total No. of Trees (A + B) :';
+const FORM1_TABLE_A_HEADERS = ['Dept. Tree ID 部門樹木編號', 'Zone', 'Tree Species 樹種', 'DBH (mm) 胸徑 (毫米)', 'Estimated Tree Height (m) 大約樹高 (米)', 'Estimated Crown Spread (m) 大約樹冠闊度 (米)', 'Tree Status 樹木類別', 'Overall Tree Conditions 整體樹木狀況', 'Triage Colour 分流顏色', 'Remedial Action / Form 2 Assessment 緩減措施 / 表格2評估', 'Anticipated Completion Date (dd/mm/yyyy) 預計完成日期'];
+const FORM1_TABLE_B_HEADERS = ['Tree Species 樹種', 'App. Quantity of Trees 大約樹木數量', 'Height From (m)', 'To (m)', 'Overall Tree Conditions 整體樹木狀況'];
+const REMEDIAL_FORM_LABELS = {
+  'Crown cleaning': 'Crown cleaning 清理樹冠',
+  'Crown thinning': 'Crown thinning 樹冠疏理',
+  'Crown reduction': 'Crown reduction 縮減樹冠',
+  'Crown raising': 'Crown raising 樹冠提升',
+  'Structural Pruning': 'Structural Pruning 結構修剪',
+  'Cabling, bracing or propping': 'Cabling, bracing or propping 纜索拉纜或支柱',
+  'Pest/ disease control': 'Pest/ disease control 病蟲害控制',
+  'Tree removal': 'Removal 移除',
+  'Form 2 Assessment': 'Form 2 Assessment 表格2評估'
+};
+function form1TitleLine(title) {
+  return s(String(title || '').replace(/\n/g, ' '));
+}
+function form1TitleHtml(title) {
+  return esc(title).replace(/\n/g, '<br>');
+}
+function form1SubtotalA(n) {
+  return FORM1_SUBTOTAL_A_LABEL + ' ' + n;
+}
+function form1SubtotalB(n) {
+  return FORM1_SUBTOTAL_B_LABEL + ' ' + n;
+}
+function form1TotalAB(n) {
+  return FORM1_TOTAL_AB_LABEL + ' ' + n;
+}
+function form1SpeciesRuns(t) {
+  const sci = s(t && t.sci), chi = s(t && t.chi);
+  if (isItalicSci(sci, chi)) return [{text: sci, i: true}, {text: chi}];
+  return formSpeciesText(sci, chi);
+}
+function remedialFormLabel(raw) {
+  const key = remedialEnglish(raw);
+  if (!key) return '';
+  if (REMEDIAL_FORM_LABELS[key]) return REMEDIAL_FORM_LABELS[key];
+  const t = s(raw);
+  if (/^others\s*其他:?/i.test(t) || /^others:?$/i.test(t) || t === '其他' || t === '其他:') return 'Others 其他:';
+  return 'Others 其他: ' + key;
+}
+
 function pasteCells(vals) {
   return vals.map(v => {
     if (v === '' || v == null) return {v: '', s: 0, t: 's'};
@@ -5338,8 +5386,8 @@ function formPasteSheets(rep) {
   const a = (rep.formA || []).map(t => pasteCells([
     s(t.no), s(t.sci), s(t.chi),
     numVal(t.dbh), numVal(t.ht), numVal(t.spread),
-    '', conditionEnglish(overallCondition(t)), '',
-    triageEnglish(t.triage), '',
+    conditionEnglish(t.health), conditionEnglish(overallCondition(t)), '',
+    triageEnglish(t.triage), s(t.remarks),
     remedialEnglish(t.rec),
     formDatePadded(t.complete)
   ]));
@@ -6136,20 +6184,20 @@ function buildPrivateDocx(rep) {
     blocks.push(wTextP(d.label + ':'));
     blocks.push(wTextP(d.nos));
   }
-  const formAH = ['Dept. Tree ID', 'Zone', 'Tree Species (Scientific + Chinese)', 'DBH (mm)', 'Est. Height (m)', 'Est. Crown Spread (m)', 'Tree Status', 'Overall Tree Conditions', 'Triage Colour', 'Remedial Action', 'Anticipated Completion Date'];
-  const formAW = [900, 600, 1400, 700, 700, 800, 900, 1000, 800, 1100, 800];
+  const formAW = [900, 600, 1400, 800, 900, 900, 1000, 1100, 800, 1500, 1100];
   const formAView = rep.formAView || formARows(rep.formA || []);
-  blocks.push(wTextP('Form 1 - Table (A) Triage Trees & Trees Require Remedial Actions (' + formAView.length + ')', 'Heading2', {b:true}));
-  blocks.push(wGrid(formAH, formAView.map(t => [t.no, t.zone, t.species, t.dbh, t.ht, t.spread, t.status, t.condition, t.triage, t.rec, t.date]), formAW));
-  blocks.push(wTextP('Sub-total No. of Trees in Table (A): ' + formAView.length));
-  const formBH = ['Tree Species 樹種', 'App. Quantity of Trees', 'Height From (m)', 'To (m)', 'Overall Conditions'];
+  blocks.push(wTextP(FORM1_TABLE_A_TITLE, 'Heading2', {b:true}));
+  blocks.push(wGrid(FORM1_TABLE_A_HEADERS, formAView.map(t => [t.no, t.zone, form1SpeciesRuns(t), t.dbh, t.ht, t.spread, t.status, t.condition, t.triage, t.rec, t.date]), formAW));
+  blocks.push(wTextP(form1SubtotalA(formAView.length)));
   const formBW = [2800, 1800, 1600, 1400, 2000];
   const formBView = rep.formBView || formBGroups(rep.formB || []);
-  blocks.push(wTextP('Form 1 - Table (B) Other Trees (' + (rep.formB || []).length + ')', 'Heading2', {b:true}));
+  const formBCount = (rep.formB || []).length;
+  blocks.push(wTextP(FORM1_TABLE_B_TITLE, 'Heading2', {b:true}));
   if (formBView.length) {
-    blocks.push(wGrid(formBH, formBView.map(g => [g.species, String(g.n), String(g.from), String(g.to), g.condition]), formBW));
-    blocks.push(wTextP('Sub-total No. of Trees in Table (B): ' + (rep.formB || []).length));
+    blocks.push(wGrid(FORM1_TABLE_B_HEADERS, formBView.map(g => [form1SpeciesRuns(g), String(g.n), String(g.from), String(g.to), g.condition]), formBW));
+    blocks.push(wTextP(form1SubtotalB(formBCount)));
   } else blocks.push(wTextP('No other trees.'));
+  blocks.push(wTextP(form1TotalAB(formAView.length + formBCount)));
   return packDocx(blocks);
 }
 function xAuto(c, style) {
@@ -6256,26 +6304,29 @@ function buildPrivateXlsx(rep) {
   }
   const formAView = rep.formAView || formARows(rep.formA || []);
   const formBView = rep.formBView || formBGroups(rep.formB || []);
+  const formBCount = (rep.formB || []).length;
   const sA = [];
-  sA.push([{v: 'Form 1 - Table (A) Triage Trees & Trees Require Remedial Actions', s: 2, t: 's'}]);
+  sA.push([{v: form1TitleLine(FORM1_TABLE_A_TITLE), s: 2, t: 's'}]);
   sA.push([]);
   sA.push([]);
   sA.push(...xSimpleTable(
-    ['Dept. Tree ID', 'Zone', 'Tree Species (Scientific + Chinese)', 'DBH (mm)', 'Est. Height (m)', 'Est. Crown Spread (m)', 'Tree Status', 'Overall Tree Conditions', 'Triage Colour', 'Remedial Action', 'Anticipated Completion Date'],
+    FORM1_TABLE_A_HEADERS,
     formAView.map(t => [t.no, t.zone, t.species, t.dbh, t.ht, t.spread, t.status, t.condition, t.triage, t.rec, t.date])
   ));
   sA.push([]);
-  sA.push([{v: 'Sub-total No. of Trees in Table (A): ' + formAView.length, s: 2, t: 's'}]);
+  sA.push([{v: form1SubtotalA(formAView.length), s: 2, t: 's'}]);
+  sA.push([{v: form1TotalAB(formAView.length + formBCount), s: 2, t: 's'}]);
   const sB = [];
-  sB.push([{v: 'Form 1 - Table (B) Other Trees', s: 2, t: 's'}]);
+  sB.push([{v: form1TitleLine(FORM1_TABLE_B_TITLE), s: 2, t: 's'}]);
   sB.push([]);
   sB.push([]);
   sB.push(...xSimpleTable(
-    ['Tree Species 樹種', 'App. Quantity of Trees', 'Height From (m)', 'To (m)', 'Overall Conditions'],
+    FORM1_TABLE_B_HEADERS,
     formBView.map(g => [g.species, g.n, g.from, g.to, g.condition])
   ));
   sB.push([]);
-  sB.push([{v: 'Sub-total No. of Trees in Table (B): ' + (rep.formB || []).length, s: 2, t: 's'}]);
+  sB.push([{v: form1SubtotalB(formBCount), s: 2, t: 's'}]);
+  sB.push([{v: form1TotalAB(formAView.length + formBCount), s: 2, t: 's'}]);
   return packXlsx([
     xSheet('Section 5', s5, 4, [10, 42, 28, 16]),
     xSheet('Section 6', s6, 3, [42, 16, 60]),
@@ -6672,16 +6723,17 @@ function run(file) {
       <p>Keep monitoring:<br>${ids(monitorIds)}</p>
       <p>Pest control / mistletoe:<br>${ids(pestIds)}</p>
       ${otherGroups.map(g => `<p>${esc(g.label)}:<br>${ids(g.trees)}</p>`).join('')}
-      <h2>Form 1 - Table (A) Triage Trees & Trees Require Remedial Actions (${formA.length})</h2>
-      <table><tr><th>Dept. Tree ID</th><th>Zone</th><th>Tree Species (Scientific + Chinese)</th><th>DBH (mm)</th><th>Est. Height (m)</th><th>Est. Crown Spread (m)</th><th>Tree Status</th><th>Overall Tree Conditions</th><th>Triage Colour</th><th>Remedial Action</th><th>Anticipated Completion Date</th></tr>
+      <h2>${form1TitleHtml(FORM1_TABLE_A_TITLE)}</h2>
+      <table><tr>${FORM1_TABLE_A_HEADERS.map(h => '<th>' + esc(h) + '</th>').join('')}</tr>
       ${formAView.map(t => `<tr><td>${esc(t.no)}</td><td>${esc(t.zone)}</td><td>${sciSpan(t.sci, t.chi)}${esc(t.chi)}</td><td>${esc(t.dbh)}</td><td>${esc(t.ht)}</td><td>${esc(t.spread)}</td><td>${esc(t.status)}</td><td>${esc(t.condition)}</td><td>${esc(t.triage)}</td><td>${esc(t.rec)}</td><td>${esc(t.date)}</td></tr>`).join('')}
-      <tr><td colspan="11">Sub-total No. of Trees in Table (A): ${formA.length}</td></tr>
+      <tr><td colspan="11">${esc(form1SubtotalA(formA.length))}</td></tr>
       </table>
-      <h2>Form 1 - Table (B) Other Trees (${formB.length})</h2>
-      <table><tr><th>Tree Species 樹種</th><th>App. Quantity of Trees</th><th>Height From (m)</th><th>To (m)</th><th>Overall Conditions</th></tr>
+      <h2>${form1TitleHtml(FORM1_TABLE_B_TITLE)}</h2>
+      <table><tr>${FORM1_TABLE_B_HEADERS.map(h => '<th>' + esc(h) + '</th>').join('')}</tr>
       ${formBView.map(g => `<tr><td>${sciSpan(g.sci, g.chi)}${esc(g.chi)}</td><td>${g.n}</td><td>${g.from}</td><td>${g.to}</td><td>${esc(g.condition)}</td></tr>`).join('')}
-      <tr><td colspan="5">Sub-total No. of Trees in Table (B): ${formB.length}</td></tr>
+      <tr><td colspan="5">${esc(form1SubtotalB(formB.length))}</td></tr>
       </table>
+      <p>${esc(form1TotalAB(formA.length + formB.length))}</p>
       <p class="note">品種摘要見 Section 5。有效總數 ${active.length}（已排除 Removed）。TPRP ${tprpN}／新發現 ${newN}。工作表：${esc(usedSheet)}</p>
       </div>
     `;

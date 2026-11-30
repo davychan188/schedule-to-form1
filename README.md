@@ -13,6 +13,9 @@
 ```bash
 node test-photo-remarks.js
 node test-similar-defects.js
+node test-photo-spelling.js
+node test-dead-species.js
+node test-form1-private.js
 ```
 
 ## 桌面版（Python）
