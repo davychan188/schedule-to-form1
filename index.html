@@ -5786,7 +5786,7 @@ function checkSheets(rep) {
   const originWarn = (rep.originChecks || []).filter(r => r.reason === 'unclassified');
   if (originWarn.length) {
     sheets.push(xSheet('未分類品種', [
-      [{v: '請核對：' + originWarn.length + ' 項新發現品種未列於官方原生／外來名單，不會自動歸類為外來種', s: 2, t: 's'}],
+      [{v: '請核對：' + originWarn.length + ' 項品種未列於官方原生／外來名單，不會自動歸類為外來種', s: 2, t: 's'}],
       [],
       ...xSimpleTable(
         ['Scientific Name', 'Chinese Name', '棵數', 'Tree No.'],
@@ -5871,7 +5871,7 @@ function includedPhrase(indN, grpN, newN) {
   if (parts.length === 2) return 'The surveyed tree included ' + parts[0] + ' and ' + parts[1];
   return 'The surveyed tree included ' + parts[0] + ', ' + parts[1] + ' and ' + parts[2];
 }
-const HK_ORIGIN_SOURCE_NOTE = '原生／外來地位依據香港植物標本室「香港植物資料庫」的 Ecological Information（Native / Exotic；2026-11-26 讀取 GetSpeciesList.php，taxon_rank=species，native=Y 共 2162 項、native=N 共 1186 項），並以發展局綠化網「二維條碼樹木標籤」203 種市區常見樹木的 Native/Exotic 欄補上資料庫未收錄的栽培品種及部分栽培棕櫚。Dead tree、Unidentified 及占位名稱計入 newly found 總棵數，但不列入原生或外來品種數。名單以外的已識別品種會提示為未分類，不會自動當作外來種。報告仍按 Schedule 用字統計，不會自動改名。';
+const HK_ORIGIN_SOURCE_NOTE = '原生／外來地位依據香港植物標本室「香港植物資料庫」的 Ecological Information（Native / Exotic；2026-11-26 讀取 GetSpeciesList.php，taxon_rank=species，native=Y 共 2162 項、native=N 共 1186 項），並以發展局綠化網「二維條碼樹木標籤」203 種市區常見樹木的 Native/Exotic 欄補上資料庫未收錄的栽培品種及部分栽培棕櫚。Dead tree、Unidentified 及占位名稱計入調查總棵數，但不列入原生或外來品種數及該等小計棵數。名單以外的已識別品種會提示為未分類，不會自動當作外來種。報告仍按 Schedule 用字統計，不會自動改名。';
 let HK_ORIGIN_INDEX = null;
 function parseOriginRows(raw) {
   return String(raw || '').split('\n').map(line => {
@@ -6027,9 +6027,9 @@ function originStatusLabel(status) {
   return status === 'N' ? 'Native' : status === 'E' ? 'Exotic' : '';
 }
 function collectNewfoundOrigin(trees) {
-  const newfound = (trees || []).filter(isNewfoundTree);
+  const list = trees || [];
   const map = {};
-  newfound.forEach(t => {
+  list.forEach(t => {
     const k = s(t.sci) + '|' + s(t.chi);
     if (!map[k]) map[k] = { sci: s(t.sci), chi: s(t.chi), n: 0, nos: [] };
     map[k].n++;
@@ -6056,11 +6056,12 @@ function collectNewfoundOrigin(trees) {
   const exoticTrees = sumN(exoticRows);
   const placeholderTrees = sumN(placeholders);
   const unclassifiedTrees = sumN(unclassified);
-  const intro = newfound.length
-    ? ('For the newfound trees, refer to below Table 1, a total of ' + nativeRows.length + ' native species (' + nativeTrees + ' trees) and ' + exoticRows.length + ' exotic species (' + exoticTrees + ' trees) were identified in this submission. The location of the tree group trees and newfound trees are shown on the Tree Survey Plan and Tree Treatment Plan in Appendix A.')
+  const intro = (nativeRows.length || exoticRows.length)
+    ? ('For the surveyed trees, refer to below Table 1, a total of ' + nativeRows.length + ' native species (' + nativeTrees + ' trees) and ' + exoticRows.length + ' exotic species (' + exoticTrees + ' trees) were identified in this submission. The location of the tree group trees and newfound trees are shown on the Tree Survey Plan and Tree Treatment Plan in Appendix A.')
     : '';
   return {
-    newN: newfound.length,
+    newN: list.filter(isNewfoundTree).length,
+    totalN: list.length,
     intro,
     rows,
     nativeRows,
@@ -6075,8 +6076,11 @@ function collectNewfoundOrigin(trees) {
     unclassifiedTrees
   };
 }
+function hasOriginTable(info) {
+  return !!(info && info.rows && info.rows.length);
+}
 function originTableHtml(info) {
-  if (!info || !info.newN) return '';
+  if (!hasOriginTable(info)) return '';
   const body = (info.rows || []).map(x => `<tr><td>${esc(x.origin)}</td><td>${sciHtml(x.sci, x.chi)}</td><td>${esc(x.chi)}</td><td>${x.n}</td></tr>`).join('');
   return `<h3>Table 1</h3>
       <table>
@@ -6097,7 +6101,7 @@ function originTableRows(info) {
     ['Native / Exotic', 'Scientific Name', 'Chinese Name', 'Quantity'],
     (info && info.rows ? info.rows : []).map(x => [x.origin, x.sci, x.chi, x.n])
   ));
-  if (info && info.newN) {
+  if (hasOriginTable(info)) {
     rows.push([]);
     rows.push([{v: 'Sub-total (Native)', s: 2, t: 's'}, {v: '', s: 0, t: 's'}, {v: info.nativeSpecies + ' species', s: 0, t: 's'}, {v: info.nativeTrees, s: 0, t: 'n'}]);
     rows.push([{v: 'Sub-total (Exotic)', s: 2, t: 's'}, {v: '', s: 0, t: 's'}, {v: info.exoticSpecies + ' species', s: 0, t: 's'}, {v: info.exoticTrees, s: 0, t: 'n'}]);
@@ -6709,7 +6713,7 @@ function buildXlsx(rep) {
     else { tgRows.push([{v: g.title, s: 2, t: 's'}]); tgRows.push([{v: 'No tree was found in this Tree Group.', s: 0, t: 's'}]); }
   }
   const t1info = rep.table1Origin || {};
-  const t1sheet = t1info.newN ? [xSheet('Table 1', originTableRows(t1info), 4, [18, 36, 24, 12])] : [];
+  const t1sheet = hasOriginTable(t1info) ? [xSheet('Table 1', originTableRows(t1info), 4, [18, 36, 24, 12])] : [];
   const sheets = [
     xSheet('3.3 Species', speciesRows, 4),
     ...t1sheet,
@@ -7050,7 +7054,7 @@ function run(file) {
       </div>` : '';
     const originWarn = (table1Origin.unclassified || []).length ? `
       <div class="warn noprint">
-        <h3>請核對：${table1Origin.unclassified.length} 項新發現品種未列於官方原生／外來名單，不會自動歸類為外來種</h3>
+        <h3>請核對：${table1Origin.unclassified.length} 項品種未列於官方原生／外來名單，不會自動歸類為外來種</h3>
         <table><tr><th>Scientific Name</th><th>Chinese Name</th><th>棵數</th><th>Tree No.</th></tr>
         ${table1Origin.unclassified.map(r => `<tr><td><span class="sci">${esc(r.sci)}</span></td><td>${esc(r.chi)}</td><td>${r.n}</td><td>${ids(r.nos)}</td></tr>`).join('')}
         </table>

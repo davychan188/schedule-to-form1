@@ -101,6 +101,11 @@ function loadApi() {
       buildSection4Body,
       buildGroupIntro,
       collectNewfoundOrigin,
+      hasOriginTable,
+      originTableHtml,
+      originTableRows,
+      classifyHkOrigin,
+      HK_ORIGIN_SOURCE_NOTE,
       isNewfoundTree,
       isTprpGroupTree,
       isTprpIndividualTree,
@@ -335,11 +340,53 @@ test('Section 4 / groupIntro / Table 1 tree totals unchanged', () => {
   assert(intro.includes('total of 5 nos. of surveyed tree'), intro);
   assert(intro.includes('3 nos. of trees newly found in the survey'), intro);
   const t1 = api.collectNewfoundOrigin(active);
-  assert(t1.newN === 3, 'Table 1 newN ' + t1.newN);
+  assert(t1.newN === 3, 'newfound count still 3: ' + t1.newN);
+  assert(t1.totalN === 5, 'Table 1 uses all surveyed trees: ' + t1.totalN);
   assert(!t1.rows.some(r => api.isDeadSpecies(r.sci, r.chi)), JSON.stringify(t1.rows));
   assert(t1.placeholderTrees === 2, 'placeholders ' + t1.placeholderTrees);
-  const identifiedNew = t1.nativeTrees + t1.exoticTrees;
-  assert(identifiedNew === 1, 'Table 1 identified trees ' + identifiedNew);
+  assert(t1.nativeSpecies === 1 && t1.nativeTrees === 2, 'native ' + t1.nativeSpecies + '/' + t1.nativeTrees);
+  assert(t1.exoticSpecies === 1 && t1.exoticTrees === 1, 'exotic ' + t1.exoticSpecies + '/' + t1.exoticTrees);
+  const identifiedAll = t1.nativeTrees + t1.exoticTrees;
+  assert(identifiedAll === 3, 'Table 1 identified trees should count all trees, not only newfound: ' + identifiedAll);
+  assert(t1.rows.some(r => r.sci === 'Aleurites moluccana' && r.n === 1), JSON.stringify(t1.rows));
+  assert(t1.rows.some(r => r.sci === 'Ficus microcarpa' && r.n === 2), JSON.stringify(t1.rows));
+  assert(t1.intro.startsWith('For the surveyed trees, refer to below Table 1, a total of 1 native species (2 trees) and 1 exotic species (1 trees) were identified in this submission.'), t1.intro);
+  assert(!t1.intro.startsWith('For the newfound trees,'), t1.intro);
+  assert(api.hasOriginTable(t1), 'Table 1 should appear when classified trees exist');
+  assert(api.originTableHtml(t1).includes('<h3>Table 1</h3>'), 'on-screen Table 1');
+  const xrows = api.originTableRows(t1);
+  assert(xrows.some(r => r[0] && r[0].v === 'Sub-total (Native)'), JSON.stringify(xrows));
+});
+
+test('Construction Table 1 counts all surveyed trees, not only newly found', () => {
+  const onlyTprp = [
+    tree('T1', 'Ficus microcarpa', '細葉榕', { zone: 'IND', source: 'TPRP' }),
+    tree('TG726-1', 'Aleurites moluccana', '石栗', { zone: 'TG726', source: 'TPRP' }),
+    tree('T2', 'Dead tree', '死樹', { zone: 'IND', source: 'TPRP' })
+  ];
+  const tprp = api.collectNewfoundOrigin(onlyTprp);
+  assert(tprp.newN === 0, 'no newly found trees: ' + tprp.newN);
+  assert(tprp.totalN === 3, 'totalN ' + tprp.totalN);
+  assert(tprp.nativeSpecies === 1 && tprp.nativeTrees === 1, 'tprp native');
+  assert(tprp.exoticSpecies === 1 && tprp.exoticTrees === 1, 'tprp exotic');
+  assert(tprp.placeholderTrees === 1, 'tprp placeholders ' + tprp.placeholderTrees);
+  assert(api.hasOriginTable(tprp), 'Table 1 should appear for TPRP-only classified trees');
+  assert(tprp.intro.includes('For the surveyed trees, refer to below Table 1, a total of 1 native species (1 trees) and 1 exotic species (1 trees)'), tprp.intro);
+  assert(api.originTableHtml(tprp).includes('Sub-total (Native)'), api.originTableHtml(tprp));
+  const onlyPlaceholders = [
+    tree('N1', 'Dead tree', '死樹', { zone: 'N.A.', source: 'New' }),
+    tree('N2', 'Unidentified', 'Unidentified', { zone: 'N.A.', source: 'New' })
+  ];
+  const empty = api.collectNewfoundOrigin(onlyPlaceholders);
+  assert(empty.newN === 2, 'placeholders still count as newly found: ' + empty.newN);
+  assert(empty.nativeSpecies === 0 && empty.exoticSpecies === 0 && empty.placeholderTrees === 2, JSON.stringify(empty));
+  assert(!api.hasOriginTable(empty), 'Table 1 should not appear without classified trees');
+  assert(empty.intro === '', empty.intro);
+  assert(api.originTableHtml(empty) === '', 'no on-screen Table 1');
+  const xempty = api.originTableRows(empty);
+  assert(!xempty.some(r => r[0] && r[0].v === 'Sub-total (Native)'), JSON.stringify(xempty));
+  assert(!/newly found 總棵數/.test(api.HK_ORIGIN_SOURCE_NOTE), api.HK_ORIGIN_SOURCE_NOTE);
+  assert(/計入調查總棵數，但不列入原生或外來品種數及該等小計棵數/.test(api.HK_ORIGIN_SOURCE_NOTE), api.HK_ORIGIN_SOURCE_NOTE);
 });
 
 test('radio Dead tree → Unidentified remaps the label but still excludes it from species', () => {
