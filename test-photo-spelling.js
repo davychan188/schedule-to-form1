@@ -232,7 +232,7 @@ test('Chinese, tree numbers, extensions and unparsed lines are not spelling targ
     'T3_死樹.JPG',
     'README.md',
     'just a note',
-    'AT-0001_Tag.jpg',
+    'IMG_0001.jpg',
     'T4_Wound on trunk.JPG'
   ].join('\n'));
   assert(a.unparsed.length >= 3, JSON.stringify(a.unparsed));

@@ -250,14 +250,14 @@ test('unparsed lines are noted and not guessed', () => {
     'T3_Wound.JPG',
     'README.md',
     'just a note',
-    'AT-0001_Tag.jpg',
+    'IMG_0001.jpg',
     'C:\\\\folder\\\\'
   ].join('\n'));
   assert(a.rows.length === 1 && a.rows[0].item === 'Wound', JSON.stringify(a.rows));
   assert(a.unparsed.length === 4, 'unparsed ' + JSON.stringify(a.unparsed));
   assert(a.unparsed.includes('README.md'), 'missing README.md');
   assert(a.unparsed.includes('just a note'), 'missing note');
-  assert(a.unparsed.includes('AT-0001_Tag.jpg'), 'AT-0001 should not be guessed');
+  assert(a.unparsed.includes('IMG_0001.jpg'), 'IMG_0001 should not be guessed');
 });
 
 test('schedule remarks table is unchanged when both sources exist', () => {
@@ -303,6 +303,70 @@ test('title style matches schedule remarks wording', () => {
   const exact = api.analyzePhotoPaths('T1_Leaning.JPG');
   const t2 = api.photoRemarksTitle(exact.rows);
   assert(t2 === '全部相片 Remarks（1 項用字）', t2);
+});
+
+
+test('AT-0351_Crown and path/view variants extract AT-0351 as written', () => {
+  const a = api.parsePhotoFilename('AT-0351_Crown');
+  assert(a && a.treeNo === 'AT-0351' && a.rest === 'Crown', JSON.stringify(a));
+  const b = api.parsePhotoFilename('AT-0351_Crown.jpg');
+  assert(b && b.treeNo === 'AT-0351' && b.rest === 'Crown', JSON.stringify(b));
+  const c = api.parsePhotoFilename('AT-0351_Trunk.JPG');
+  assert(c && c.treeNo === 'AT-0351' && c.rest === 'Trunk', JSON.stringify(c));
+  const d = api.parsePhotoFilename('AT-0351.jpg');
+  assert(d && d.treeNo === 'AT-0351' && d.rest === '', JSON.stringify(d));
+  assert(a.treeNo !== 'T0351' && a.treeNo !== 'AT0351' && a.treeNo !== 'AT-351', 'must keep AT- and zero padding');
+
+  const line = '"R:\\Photos\\AT-0351_Crown.jpg"';
+  const stripped = api.stripPhotoPathLine(line);
+  const fn = api.filenameFromPhotoPath(stripped);
+  assert(fn === 'AT-0351_Crown.jpg', 'filename: ' + fn);
+  const p = api.parsePhotoFilename(fn);
+  assert(p && p.treeNo === 'AT-0351' && p.rest === 'Crown', JSON.stringify(p));
+
+  const analysis = api.analyzePhotoPaths([
+    '"R:\\Photos\\AT-0351_Crown.jpg"',
+    '/unix/photos/AT-0351_Trunk.JPG',
+    'folder/AT-0351_Root.jpg',
+    'AT-0351_Whole view.jpg',
+    'AT-0351_Wound on trunk.JPG'
+  ].join('\n'));
+  assert(analysis.unparsed.length === 0, 'unparsed ' + JSON.stringify(analysis.unparsed));
+  assert(analysis.photoCount === 5, 'photoCount ' + analysis.photoCount);
+  // Crown and Whole view are standard photo views, not remarks
+  assert(analysis.skippedView === 2, 'skippedView ' + analysis.skippedView);
+  const nos = new Set();
+  for (const r of analysis.rows) r.nos.forEach(n => nos.add(n));
+  for (const t of analysis.treeItems) nos.add(t.no);
+  deepEqual([...nos], ['AT-0351']);
+  const wound = analysis.rows.find(r => r.item === 'Wound on trunk');
+  assert(wound && wound.nos.length === 1 && wound.nos[0] === 'AT-0351', JSON.stringify(wound));
+  assert(!analysis.rows.some(r => r.nos.includes('T0351') || r.nos.includes('AT0351')), JSON.stringify(analysis.rows));
+});
+
+test('AT- photos group by tree; old T / TG-T / T- patterns still parse', () => {
+  const analysis = api.analyzePhotoPaths([
+    'AT-0351_Crown.jpg',
+    'AT-0351_Trunk.jpg',
+    'AT-0001_Tag.jpg',
+    'T001_Leaning.JPG',
+    'TG-T0078_Co-dominant branches.jpg',
+    'T-2225_Wound.JPG'
+  ].join('\n'));
+  assert(analysis.unparsed.length === 0, 'unparsed ' + JSON.stringify(analysis.unparsed));
+  assert(analysis.photoCount === 6, 'photoCount ' + analysis.photoCount);
+  const leaning = analysis.rows.find(r => r.item === 'Leaning');
+  const co = analysis.rows.find(r => r.item === 'Co-dominant branches');
+  const wound = analysis.rows.find(r => r.item === 'Wound');
+  const trunk = analysis.rows.find(r => r.item === 'Trunk');
+  assert(leaning && leaning.nos[0] === 'T001', JSON.stringify(leaning));
+  assert(co && co.nos[0] === 'TG-T0078', JSON.stringify(co));
+  assert(wound && wound.nos[0] === 'T-2225', JSON.stringify(wound));
+  assert(trunk && trunk.nos.length === 1 && trunk.nos[0] === 'AT-0351' && trunk.photos === 1, JSON.stringify(trunk));
+  const atViews = [api.parsePhotoFilename('AT-0351_Crown.jpg'), api.parsePhotoFilename('AT-0351_Trunk.jpg')];
+  assert(atViews.every(p => p && p.treeNo === 'AT-0351'), JSON.stringify(atViews));
+  const tag = api.parsePhotoFilename('AT-0001_Tag.jpg');
+  assert(tag && tag.treeNo === 'AT-0001' && tag.rest === 'Tag', JSON.stringify(tag));
 });
 
 console.log('\n' + passed + ' tests passed');

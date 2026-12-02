@@ -49,7 +49,7 @@
 <p class="note">檔案只在你的瀏覽器處理，不會上載到伺服器。Remarks 會對照內建缺陷表；學名及中文名會對照發展局 203 種市區常見樹木清單，並提示大小寫及寫法差異（不會自動改名）。亦會檢查品種是否列於第96章《林務規例》（第96A章）或第586章保護名單。匯出 Excel 包含畫面各表及核對提示。Private 模式另有全部 Zone 合共的「Form 1 A 貼上」「Form 1 B 貼上」，以及各 Zone 的「Form 1 A 貼上 Z1」等，欄位對齊 2025 年 9 月官方 Form 1（Form!C42／C51）；每個 Zone 貼到各自一份官方 Form 1 工作簿。舊版仍有 Sheet1／Sheet2 的合共 Form 1，可繼續由 A1 複製到同名工作表。</p>
 <div id="photoPathsBox" class="photo-paths noprint">
   <label for="photoPaths">相片路徑</label>
-  <textarea id="photoPaths" placeholder="&quot;R:\Photos\T3_Wound on trunk (1).JPG&quot;&#10;&quot;R:\Photos\T3_Wound on trunk (2).JPG&quot;&#10;&quot;R:\Photos\TG-T0175_Co-dominant branches.jpg&quot;"></textarea>
+  <textarea id="photoPaths" placeholder="&quot;R:\Photos\T3_Wound on trunk (1).JPG&quot;&#10;&quot;R:\Photos\T3_Wound on trunk (2).JPG&quot;&#10;&quot;R:\Photos\TG-T0175_Co-dominant branches.jpg&quot;&#10;&quot;R:\Photos\AT-0351_Crown.jpg&quot;"></textarea>
   <p class="note">檔案只在瀏覽器處理；只讀路徑／檔名，不會上載相片；不需先上傳 Excel。可貼 Windows 檔案總管「複製為路徑」，或拖放路徑清單 .txt。</p>
 </div>
 <div id="photoRemarksOut"></div>
@@ -4178,7 +4178,7 @@ function uniqueTreeNos(nos) {
 }
 const PHOTO_VIEW_TYPE_RE = /^(tag|whole\s*view|wholeview|whole|trunk\s*base|trunkbase|crown)$/i;
 const PHOTO_TRAILING_INDEX_RE = /\s*[\(（]\s*\d+\s*[\)）]\s*$/u;
-const PHOTO_TREE_RE = /^(TG-T\d+|T-\d+|T\d+[A-Za-z]?)(?:\s+\(\d+\))?(?:(_|[-–—]|[\s]+)(.*))?$/i;
+const PHOTO_TREE_RE = /^(TG-T\d+|AT-\d+[A-Za-z]?|T-\d+|T\d+[A-Za-z]?)(?:\s+\(\d+\))?(?:(_|[-–—]|[\s]+)(.*))?$/i;
 function isPhotoPathListFile(file) {
   const name = file && file.name ? String(file.name) : '';
   const type = file && file.type ? String(file.type) : '';
