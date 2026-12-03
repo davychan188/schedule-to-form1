@@ -5244,6 +5244,54 @@ function treeStatusLabel(t) {
   if ((dbh != null && dbh >= 500) || (ht != null && ht >= 9)) return 'Large Tree 大樹';
   return 'Other Trees 其他樹木';
 }
+function triageColourToken(raw) {
+  const t = s(raw).toLowerCase();
+  if (/black|黑/.test(t)) return 'Black';
+  if (/red|紅/.test(t)) return 'Red';
+  if (/orange|橙/.test(t)) return 'Orange';
+  if (/yellow|黃/.test(t)) return 'Yellow';
+  return '';
+}
+function triageSeverity(raw) {
+  const tok = triageColourToken(raw);
+  if (tok === 'Black') return 4;
+  if (tok === 'Red') return 3;
+  if (tok === 'Orange') return 2;
+  if (tok === 'Yellow') return 1;
+  return 0;
+}
+function isDeadTreeForTriage(t) {
+  if (isDeadSpecies(t && t.sci, t && t.chi)) return true;
+  if (remarkIsDeadTree(t && t.remarks)) return true;
+  if (overallCondition(t) === 'Dead Tree 死樹') return true;
+  if (conditionLabel(t && t.health) === 'Dead Tree 死樹') return true;
+  if (conditionLabel(t && t.struct) === 'Dead Tree 死樹') return true;
+  return false;
+}
+function meetsPrivateYellowSize(t) {
+  const dbh = numVal(t && t.dbh);
+  const ht = numVal(t && t.ht);
+  return (dbh != null && dbh >= 500) || (ht != null && ht >= 9);
+}
+// Private-only default triage. Dead tree → Black, including Unidentified
+// (same accounting as applyDeadLabel). This takes precedence over the size
+// rule, so a dead large tree is Black, not Yellow. Height ≥ 9 m or DBH ≥ 500 mm
+// → Yellow, but a source colour already Orange, Red or Black is not downgraded.
+// Numeric parsing matches treeStatusLabel (numVal). Construction must not call this.
+function assignPrivateTriage(t) {
+  const src = s(t && t.triage);
+  if (isDeadTreeForTriage(t)) return 'Black';
+  if (meetsPrivateYellowSize(t)) {
+    if (triageSeverity(src) >= 2) return triageColourToken(src);
+    return 'Yellow';
+  }
+  return src;
+}
+function applyModeTriage(list, mode) {
+  if (mode !== 'private') return list || [];
+  (list || []).forEach(t => { t.triage = assignPrivateTriage(t); });
+  return list || [];
+}
 function formARows(list) {
   return (list || []).map(t => ({
     no: t.no,
@@ -5346,6 +5394,21 @@ function triageEnglish(raw) {
   if (/yellow|黃/.test(t)) return 'Yellow';
   return 'N.A.';
 }
+function normalizeRecItem(v) {
+  return s(v).replace(/[.。]+$/g, '').replace(/\s+/g, ' ').trim();
+}
+function recItems(raw) {
+  return s(raw).split(/[,;，、]/).map(normalizeRecItem).filter(Boolean);
+}
+// Standalone mitigation wordings that mean Tree removal. Does not treat
+// "removal of defective branch", "remove ivy" or "remove sucker" as tree removal.
+const TREE_REMOVAL_ITEM_RE = /^(?:tree\s+)?(?:removal|remove|fell(?:ed|ing)?)(?:\s+trees?)?$|^(?:移除|砍伐)(?:樹木|樹)?$|^伐樹$/i;
+function recItemIsTreeRemoval(item) {
+  return TREE_REMOVAL_ITEM_RE.test(normalizeRecItem(item));
+}
+function recommendationHasTreeRemoval(raw) {
+  return recItems(raw).some(recItemIsTreeRemoval);
+}
 function remedialEnglish(raw) {
   const t = s(raw);
   if (!t || /^(n\.?a\.?|-|\/|no mitigation)$/i.test(t)) return '';
@@ -5358,7 +5421,7 @@ function remedialEnglish(raw) {
   if (/cabl|brac|propp|纜索|纛索|拉纜|拉纛|支柱/.test(k)) return 'Cabling, bracing or propping';
   if (/pest|disease|mistletoe|病蟲害/.test(k)) return 'Pest/ disease control';
   if (/form\s*2|表格\s*2/.test(k)) return 'Form 2 Assessment';
-  if (/remov|移除|砍伐/.test(k)) return 'Tree removal';
+  if (recommendationHasTreeRemoval(t)) return 'Tree removal';
   return t;
 }
 
@@ -5497,7 +5560,7 @@ const REMEDIAL_OFFICIAL = [
   { key: 'Structural Pruning', label: 'Structural Pruning 結構修剪 ', re: /structural\s*prun(?:ing)?|結構修剪/i },
   { key: 'Cabling, bracing or propping', label: 'Cabling, bracing or propping 纜索拉纜或支柱', re: /cabl(?:e|ing)|brac(?:e|ing)|propp(?:ing)?|纜索|纛索|拉纜|拉纛|支柱/i },
   { key: 'Pest/ disease control', label: 'Pest/ disease control 病蟲害控制', re: /pest\s*\/?\s*disease\s*control|pest\s*control|disease\s*control|mistletoe|病蟲害/i },
-  { key: 'Removal', label: 'Removal 移除', re: /tree\s*removal|\bremoval\b|\bfell(?:ing)?\b|移除|砍伐/i },
+  { key: 'Removal', label: 'Removal 移除', re: /(?:tree\s+)?(?:removal|remove|fell(?:ed|ing)?)(?:\s+trees?)?|(?:移除|砍伐)(?:樹木|樹)?|伐樹/i },
   { key: 'Form 2 Assessment', label: 'Form 2 Assessment 表格2評估', re: /form\s*2(?:\s*assessment)?|表格\s*2(?:\s*評估)?/i }
 ];
 function remedialOfficialParts(raw) {
@@ -5515,7 +5578,7 @@ function remedialOfficialParts(raw) {
       break;
     }
   }
-  leftover = leftover.replace(/[,;:\/+&]|\band\b|\bor\b|及|與|以及/gi, ' ').replace(/\s+/g, ' ').trim();
+  leftover = leftover.replace(/[,;:\/+&.。]|\band\b|\bor\b|及|與|以及/gi, ' ').replace(/\s+/g, ' ').trim();
   return { hits, leftover };
 }
 function remedialFormLabel(raw) {
@@ -6848,6 +6911,9 @@ function run(file) {
     const writingChecks = collectSciWritingChecks(trees);
     const dropped = /duplicate|not in use|out of lot|outside|boundary/i;
     const active = trees.filter(t => (mode === 'construction' || !isRemoved(t.remarks)) && !dropped.test(t.remarks + ' ' + t.rec));
+    if (mode === 'private') {
+      active.forEach(t => { t.triage = assignPrivateTriage(t); });
+    }
     const species = {};
     active.forEach(t => {
       const k = t.sci + '|' + t.chi;
@@ -6860,12 +6926,11 @@ function run(file) {
     const domSci = dom ? dom[0].split('|')[0] : 'N.A.';
     const domRest = dom ? `${dom[0].split('|')[1]} (${dom[1].n})`.trim() : '';
     const PRUNE = /crown cleaning|crown reduction|crown raising|crown thinning|pruning|selective|defective branch|dead (trunk|branch)|co-dominant|epicormic/i;
-    const REM = /tree removal|\bfell(ing)?\b/i;
     const prune = active.filter(t => PRUNE.test(t.rec));
-    const removal = active.filter(t => REM.test(t.rec));
+    const removal = active.filter(t => recommendationHasTreeRemoval(t.rec));
     const monitor = active.filter(t => /keep monitoring|monitoring/i.test(t.rec));
     const pest = active.filter(t => /pest control|mistletoe/i.test(t.rec));
-    const others = active.filter(t => t.rec && !/^(n\.?a\.?|-|)$/i.test(t.rec) && !PRUNE.test(t.rec) && !REM.test(t.rec) && !/keep monitoring|monitoring|pest control|mistletoe|re-inspection/i.test(t.rec));
+    const others = active.filter(t => t.rec && !/^(n\.?a\.?|-|)$/i.test(t.rec) && !PRUNE.test(t.rec) && !recommendationHasTreeRemoval(t.rec) && !/keep monitoring|monitoring|pest control|mistletoe|re-inspection/i.test(t.rec));
     const otherGroups = [];
     {
       const map = {};

@@ -92,6 +92,15 @@ function loadApi() {
       conditionEnglish,
       triageLabel,
       triageEnglish,
+      triageColourToken,
+      triageSeverity,
+      isDeadTreeForTriage,
+      meetsPrivateYellowSize,
+      assignPrivateTriage,
+      applyModeTriage,
+      numVal,
+      recommendationHasTreeRemoval,
+      recItemIsTreeRemoval,
       remedialEnglish,
       remedialFormLabel,
       formARows,
@@ -676,6 +685,121 @@ test('Shatin Hospital fixture splits A/B per zone with reconciling totals', () =
   const html = api.form1TablesHtml(formA, formB, formAView, api.formBGroups(formB)) + api.form1ZonesHtml(zones);
   assert(html.includes('分 Zone 的 Form 1') && html.includes('Zone 4') && html.includes(api.form1TotalAB(290)));
   assert(html.includes(api.form1TotalAB(19)), 'Zone 4 total on screen');
+});
+
+
+test('Private triage: height >= 9 or DBH >= 500 is Yellow; below both stays unchanged', () => {
+  assert(api.assignPrivateTriage(ficus('H9', { ht: '9', dbh: '200', triage: '' })) === 'Yellow', 'height 9');
+  assert(api.assignPrivateTriage(ficus('H90', { ht: '9.0', dbh: '199', triage: 'N.A.' })) === 'Yellow', 'height 9.0');
+  assert(api.assignPrivateTriage(ficus('D500', { ht: '8', dbh: '500', triage: '' })) === 'Yellow', 'DBH 500');
+  assert(api.assignPrivateTriage(ficus('BOTH', { ht: '12', dbh: '600', triage: '' })) === 'Yellow', 'both thresholds');
+  assert(api.assignPrivateTriage(ficus('TEXT', { ht: '10 m', dbh: '500', triage: '' })) === 'Yellow', 'numVal parseFloat of 10 m / 500');
+  assert(api.assignPrivateTriage(ficus('UNDER', { ht: '8.9', dbh: '499', triage: '' })) === '', 'below both stays empty');
+  assert(api.assignPrivateTriage(ficus('NA', { ht: 'N.A.', dbh: '-', triage: 'N.A.' })) === 'N.A.', 'blank measures keep source');
+  assert(api.assignPrivateTriage(ficus('BLANK', { ht: '', dbh: '', triage: '' })) === '', 'blank stays blank');
+  assert(api.treeStatusLabel(ficus('H9', { ht: '9', dbh: '200' })) === 'Large Tree 大樹');
+  assert(api.treeStatusLabel(ficus('UNDER', { ht: '8.9', dbh: '499' })) === 'Other Trees 其他樹木');
+});
+
+test('Private triage: dead tree is Black, including a dead large tree; Unidentified counts as dead', () => {
+  assert(api.assignPrivateTriage(deadTree('D1', { ht: '5', dbh: '200', triage: '' })) === 'Black');
+  assert(api.assignPrivateTriage(deadTree('D2', { ht: '12', dbh: '600', triage: 'Yellow' })) === 'Black', 'dead large tree is Black not Yellow');
+  assert(api.assignPrivateTriage(unidentified('U1', { ht: '4', dbh: '150', triage: '' })) === 'Black', 'Unidentified');
+  assert(api.assignPrivateTriage(ficus('R1', { ht: '6', dbh: '200', remarks: 'Dead tree', triage: '' })) === 'Black', 'remarks Dead tree');
+  assert(api.assignPrivateTriage(ficus('C1', { ht: '6', dbh: '200', health: 'Dead', struct: 'Poor', triage: '' })) === 'Black', 'condition Dead');
+  assert(api.assignPrivateTriage(ficus('C2', { ht: '15', dbh: '700', health: 'Dead', triage: 'Orange' })) === 'Black', 'dead overrides source Orange and size Yellow');
+});
+
+test('Private triage does not downgrade source Orange/Red/Black to Yellow', () => {
+  assert(api.assignPrivateTriage(ficus('O', { ht: '10', dbh: '200', triage: 'Orange' })) === 'Orange');
+  assert(api.assignPrivateTriage(ficus('O2', { ht: '9', dbh: '500', triage: 'Orange 橙' })) === 'Orange');
+  assert(api.assignPrivateTriage(ficus('R', { ht: '10', dbh: '600', triage: 'Red' })) === 'Red');
+  assert(api.assignPrivateTriage(ficus('B', { ht: '11', dbh: '520', triage: 'Black' })) === 'Black');
+  assert(api.assignPrivateTriage(ficus('Y', { ht: '10', dbh: '200', triage: 'Yellow 黃' })) === 'Yellow');
+});
+
+test('Private auto-colouring sends size-Yellow and dead-Black trees to Form 1 A; Construction left unchanged', () => {
+  const privateTrees = [
+    ficus('P1', { ht: '9', dbh: '200', triage: '', rec: '' }),
+    ficus('P2', { ht: '8', dbh: '500', triage: '', rec: '' }),
+    ficus('P3', { ht: '8', dbh: '400', triage: '', rec: '' }),
+    deadTree('P4', { ht: '12', dbh: '600', triage: '', rec: '' }),
+    ficus('P5', { ht: '4', dbh: '140', triage: '', rec: '' }),
+    ficus('P6', { remarks: 'Removed', ht: '10', dbh: '600', triage: '', rec: '' })
+  ];
+  const kept = privateTrees.filter(t => !api.isRemoved(t.remarks));
+  const assigned = kept.map(t => Object.assign({}, t, { triage: api.assignPrivateTriage(t) }));
+  const { formA, formB } = splitFormAB(assigned);
+  assert(formA.length + formB.length === kept.length);
+  assert(formA.map(t => t.no).sort().join(',') === 'P1,P2,P4', 'Yellow and Black go to A: ' + formA.map(t => t.no).join(','));
+  assert(formB.map(t => t.no).sort().join(',') === 'P3,P5', formB.map(t => t.no).join(','));
+  assert(assigned.find(t => t.no === 'P1').triage === 'Yellow');
+  assert(assigned.find(t => t.no === 'P4').triage === 'Black');
+  const rows = api.formARows(formA);
+  assert(rows.find(r => r.no === 'P1').triage === 'Yellow 黃');
+  assert(rows.find(r => r.no === 'P4').triage === 'Black 黑');
+  assert(rows.find(r => r.no === 'P4').status === 'Large Tree 大樹', 'Tree Status stays Large Tree even when triage is Black');
+  assert(api.isRemoved(privateTrees[5].remarks) === true);
+
+  const cons = [
+    ficus('C1', { ht: '12', dbh: '600', triage: '', rec: '' }),
+    deadTree('C2', { ht: '5', dbh: '200', triage: 'N.A.', rec: '' })
+  ];
+  const before = cons.map(t => t.triage);
+  api.applyModeTriage(cons, 'construction');
+  assert(cons.map(t => t.triage).join('|') === before.join('|'), 'Construction triage must stay as source');
+  api.applyModeTriage(cons, 'private');
+  assert(cons[0].triage === 'Yellow' && cons[1].triage === 'Black');
+});
+
+test('removal, fell, and tree removal recommendations map to Tree removal; other mitigations stay distinct', () => {
+  const formRemoval = 'Removal 移除';
+  const cases = ['removal', 'Removal', 'REMOVAL', 'fell', 'Fell', 'FELL', 'felling', 'Felled', 'tree removal', 'Tree removal', 'Tree Removal', 'tree removal.', 'remove tree', 'fell tree', 'felling tree', 'tree felling', 'felled tree', 'remove trees', '移除', '砍伐', '移除樹木', '砍伐樹'];
+  cases.forEach(rec => {
+    assert(api.recommendationHasTreeRemoval(rec), 'has tree removal: ' + rec);
+    assert(api.remedialFormLabel(rec) === formRemoval, 'form label for ' + rec + ' got ' + api.remedialFormLabel(rec));
+    assert(api.remedialEnglish(rec) === 'Tree removal', 'english for ' + rec + ' got ' + api.remedialEnglish(rec));
+  });
+  assert(api.remedialFormLabel('Crown cleaning') === 'Crown cleaning 清理樹冠');
+  assert(api.remedialEnglish('Crown cleaning') === 'Crown cleaning');
+  assert(api.remedialFormLabel('Keep monitoring') === 'Others 其他: Keep monitoring');
+  assert(api.remedialEnglish('Keep monitoring') === 'Keep monitoring');
+  assert(api.recommendationHasTreeRemoval('remove ivy') === false, 'remove ivy');
+  assert(api.recommendationHasTreeRemoval('remove sucker') === false, 'remove sucker');
+  assert(api.recommendationHasTreeRemoval('Removal of defective branch') === false, 'removal of defective branch');
+  assert(api.recommendationHasTreeRemoval('Removal of dead branch') === false, 'removal of dead branch');
+  assert(api.remedialFormLabel('remove ivy') === 'Others 其他: remove ivy');
+  assert(api.remedialEnglish('remove ivy') === 'remove ivy');
+  assert(api.remedialFormLabel('Removal of defective branch') === 'Others 其他: Removal of defective branch');
+  assert(api.remedialEnglish('Removal of defective branch') === 'Removal of defective branch');
+  assert(api.remedialFormLabel('Form 2 assessment, Tree removal') === 'Others 其他: Form 2 assessment, Tree removal');
+  assert(api.recommendationHasTreeRemoval('Crown cleaning, tree removal') === true);
+  const rows = api.formARows([
+    ficus('T1', { rec: 'fell', triage: 'Yellow', ht: '4', dbh: '140' }),
+    ficus('T2', { rec: 'removal', triage: 'Yellow', ht: '4', dbh: '140' }),
+    ficus('T3', { rec: 'Crown thinning', triage: 'Yellow', ht: '4', dbh: '140' })
+  ]);
+  assert(rows[0].rec === formRemoval && rows[1].rec === formRemoval, rows.map(r => r.rec).join(','));
+  assert(rows[2].rec === 'Crown thinning 樹冠疏理', rows[2].rec);
+  const paste = api.formPasteSheets({ formA: [
+    ficus('T1', { rec: 'fell', triage: 'Yellow', health: 'Poor', struct: 'Poor' }),
+    ficus('T2', { rec: 'removal', triage: 'Yellow', health: 'Poor', struct: 'Poor' })
+  ], formB: [] });
+  const c = cellMap(paste[0].xml);
+  assert(c.L1 === 'Tree removal' && c.L2 === 'Tree removal', JSON.stringify({L1: c.L1, L2: c.L2}));
+  const official = api.formOfficialPasteSheets({
+    formA: [ficus('T1', { rec: 'fell', triage: 'Yellow', ht: '4', dbh: '140' })],
+    formB: [],
+    formAView: api.formARows([ficus('T1', { rec: 'fell', triage: 'Yellow', ht: '4', dbh: '140' })]),
+    formBView: []
+  });
+  const a = cellMap(official.find(s => s.name === api.FORM_OFFICIAL_PASTE_A_NAME).xml);
+  assert(a.Q1 === formRemoval, 'official paste Q ' + a.Q1);
+  // Remarks exact Removed stays an exclusion rule, not a recommendation mapping
+  assert(api.isRemoved('Removed') === true);
+  assert(api.isRemoved('Tree removal') === false);
+  assert(api.recommendationHasTreeRemoval('Removed') === false);
+  assert(api.isRemoved('fell') === false);
 });
 
 console.log('passed ' + passed + ' tests');
