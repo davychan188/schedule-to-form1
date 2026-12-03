@@ -101,6 +101,8 @@ function loadApi() {
       numVal,
       recommendationHasTreeRemoval,
       recItemIsTreeRemoval,
+      recommendationIsDefectivePartPruning,
+      recItemIsDefectivePartPruning,
       remedialEnglish,
       remedialFormLabel,
       formARows,
@@ -770,8 +772,8 @@ test('removal, fell, and tree removal recommendations map to Tree removal; other
   assert(api.recommendationHasTreeRemoval('Removal of dead branch') === false, 'removal of dead branch');
   assert(api.remedialFormLabel('remove ivy') === 'Others 其他: remove ivy');
   assert(api.remedialEnglish('remove ivy') === 'remove ivy');
-  assert(api.remedialFormLabel('Removal of defective branch') === 'Others 其他: Removal of defective branch');
-  assert(api.remedialEnglish('Removal of defective branch') === 'Removal of defective branch');
+  assert(api.remedialFormLabel('Removal of defective branch') === 'Structural Pruning 結構修剪 ');
+  assert(api.remedialEnglish('Removal of defective branch') === 'Structural Pruning');
   assert(api.remedialFormLabel('Form 2 assessment, Tree removal') === 'Others 其他: Form 2 assessment, Tree removal');
   assert(api.recommendationHasTreeRemoval('Crown cleaning, tree removal') === true);
   const rows = api.formARows([
@@ -800,6 +802,69 @@ test('removal, fell, and tree removal recommendations map to Tree removal; other
   assert(api.isRemoved('Tree removal') === false);
   assert(api.recommendationHasTreeRemoval('Removed') === false);
   assert(api.isRemoved('fell') === false);
+});
+
+
+test('Removal/remove of defective or dead branch/trunk is Structural Pruning, not Tree removal or Others', () => {
+  const formPrune = 'Structural Pruning 結構修剪 ';
+  const cases = [
+    'Removal of defective branch',
+    'remove of defective branch',
+    'removal of defective branch',
+    'Removal of defective trunk',
+    'remove of defective trunk',
+    'Removal of dead branch',
+    'remove of dead branch',
+    'Removal of dead trunk',
+    'remove of dead trunk',
+    'REMOVAL OF DEFECTIVE BRANCH',
+    'Removal of defective branch.',
+    'Removal of defective branches',
+    'Removal of a defective branch',
+    'Removal of the dead trunk'
+  ];
+  cases.forEach(rec => {
+    assert(api.recommendationIsDefectivePartPruning(rec), 'is pruning: ' + rec);
+    assert(api.recommendationHasTreeRemoval(rec) === false, 'not tree removal: ' + rec);
+    assert(api.remedialFormLabel(rec) === formPrune, 'form label for ' + rec + ' got ' + JSON.stringify(api.remedialFormLabel(rec)));
+    assert(api.remedialEnglish(rec) === 'Structural Pruning', 'english for ' + rec + ' got ' + api.remedialEnglish(rec));
+  });
+  // Standalone tree-removal wordings must not become pruning
+  ['removal', 'fell', 'tree removal', 'remove tree'].forEach(rec => {
+    assert(api.recommendationIsDefectivePartPruning(rec) === false, 'not pruning: ' + rec);
+    assert(api.remedialFormLabel(rec) === 'Removal 移除', rec);
+    assert(api.remedialEnglish(rec) === 'Tree removal', rec);
+  });
+  assert(api.remedialFormLabel('remove ivy') === 'Others 其他: remove ivy');
+  assert(api.remedialFormLabel('remove sucker') === 'Others 其他: remove sucker');
+  assert(api.recommendationIsDefectivePartPruning('remove ivy') === false);
+  assert(api.remedialFormLabel('Structural Pruning') === formPrune);
+  const rows = api.formARows([
+    ficus('T1', { rec: 'Removal of defective branch', triage: 'Yellow', ht: '4', dbh: '140' }),
+    ficus('T2', { rec: 'remove of defective trunk', triage: 'Yellow', ht: '4', dbh: '140' }),
+    ficus('T3', { rec: 'tree removal', triage: 'Yellow', ht: '4', dbh: '140' })
+  ]);
+  assert(rows[0].rec === formPrune && rows[1].rec === formPrune, rows.map(r => r.rec).join(','));
+  assert(rows[2].rec === 'Removal 移除', rows[2].rec);
+  const paste = api.formPasteSheets({ formA: [
+    ficus('T1', { rec: 'Removal of defective branch', triage: 'Yellow', health: 'Poor', struct: 'Poor' }),
+    ficus('T2', { rec: 'Removal of dead trunk', triage: 'Yellow', health: 'Poor', struct: 'Poor' })
+  ], formB: [] });
+  const c = cellMap(paste[0].xml);
+  assert(c.L1 === 'Structural Pruning' && c.L2 === 'Structural Pruning', JSON.stringify({L1: c.L1, L2: c.L2}));
+  const official = api.formOfficialPasteSheets({
+    formA: [ficus('T1', { rec: 'remove of defective branch', triage: 'Yellow', ht: '4', dbh: '140' })],
+    formB: [],
+    formAView: api.formARows([ficus('T1', { rec: 'remove of defective branch', triage: 'Yellow', ht: '4', dbh: '140' })]),
+    formBView: []
+  });
+  const a = cellMap(official.find(s => s.name === api.FORM_OFFICIAL_PASTE_A_NAME).xml);
+  // officialPasteSet runs values through s(), which trims the official List!X trailing space in paste XML
+  assert(a.Q1 === formPrune || a.Q1 === formPrune.trimEnd(), 'official paste Q ' + JSON.stringify(a.Q1));
+  assert(api.isRemoved('Removed') === true);
+  assert(api.isRemoved('Removal of defective branch') === false);
+  assert(api.assignPrivateTriage(ficus('Y', { ht: '9', dbh: '200', triage: '' })) === 'Yellow');
+  assert(api.assignPrivateTriage(deadTree('B', { ht: '12', dbh: '600', triage: 'Yellow' })) === 'Black');
 });
 
 console.log('passed ' + passed + ' tests');
