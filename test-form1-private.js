@@ -114,6 +114,13 @@ function loadApi() {
       formPasteSheets,
       formOfficialPasteSheets,
       officialPasteSheetPair,
+      officialPasteABLayout,
+      officialPasteABSheet,
+      officialPasteNoteRows,
+      FORM_OFFICIAL_PASTE_A_COLS,
+      FORM_OFFICIAL_PASTE_B_COLS,
+      FORM_OFFICIAL_PASTE_AB_NAME,
+      FORM_OFFICIAL_AB_LEAD,
       formZoneReports,
       formZonesOf,
       zoneGroupKey,
@@ -480,7 +487,7 @@ test('Official Sep 2025 paste sheets align to Form!C42 / Form!C51 and stay data-
   assert(sheets[2].name === api.FORM_OFFICIAL_PASTE_B_NAME);
   const xmlA = sheets[1].xml;
   const xmlB = sheets[2].xml;
-  assert(/<dimension ref="A1:X1"\/>/.test(xmlA), 'Table A paste is C-X aligned from row 1: ' + xmlA.slice(0, 300));
+  assert(/<dimension ref="A1:Y1"\/>/.test(xmlA), 'Table A paste is A-Y (25 cols) from row 1: ' + xmlA.slice(0, 300));
   assert(/<mergeCell ref="E1:G1"\/>/.test(xmlA) && /<mergeCell ref="J1:K1"\/>/.test(xmlA), xmlA);
   assert(/<mergeCell ref="N1:O1"\/>/.test(xmlA) && /<mergeCell ref="Q1:R1"\/>/.test(xmlA) && /<mergeCell ref="S1:U1"\/>/.test(xmlA), xmlA);
   assert(!/Dept\. Tree ID|Tree Species|Sub-total|Zone/.test(xmlA), 'copy range must be data-only');
@@ -498,7 +505,7 @@ test('Official Sep 2025 paste sheets align to Form!C42 / Form!C51 and stay data-
   assert(a.W1 === '832000.125' && a.X1 === '816000.5', JSON.stringify(a));
 
   const b = cellMap(xmlB);
-  assert(/<dimension ref="A1:X\d+"\/>/.test(xmlB), xmlB.slice(0, 200));
+  assert(/<dimension ref="A1:Z\d+"\/>/.test(xmlB), xmlB.slice(0, 200));
   assert(/<mergeCell ref="C1:I1"\/>/.test(xmlB) && /<mergeCell ref="S1:X1"\/>/.test(xmlB), xmlB);
   assert(!/App\. Quantity|Sub-total|Tree Species/.test(xmlB), 'B copy range data-only');
   const species = [];
@@ -597,6 +604,7 @@ test('per-zone Form 1 A/B keeps combined totals, sorts numeric zones, and groups
   assert(names.includes('Form 1 A 貼上 未填') && names.includes('Form 1 B 貼上 未填'), names.join(','));
   const noteXml = paste[0].xml;
   assert(noteXml.includes('每個 Zone 須貼到各自一份官方 Form 1') && noteXml.includes('Sheet1／Sheet2 是全部 Zone 合共'), noteXml);
+  assert(noteXml.includes('複製區域與貼上區域的大小不同') && noteXml.includes('A:Y') && noteXml.includes('A:Z'), noteXml);
   const combinedA = cellMap(paste[1].xml);
   assert(combinedA.D1 === 'T1' && combinedA.D2 === 'T2' && combinedA.D3 === 'T4' && combinedA.D4 === 'T7' && combinedA.D5 === 'T8', JSON.stringify(combinedA));
   assert(!/Dept\. Tree ID|Tree Species|Sub-total|Zone/.test(paste.find(s => s.name === 'Form 1 A 貼上 Z1').xml), 'zone paste stays data-only');
@@ -615,7 +623,7 @@ test('per-zone Form 1 A/B keeps combined totals, sorts numeric zones, and groups
     formA, formB, formAView: api.formARows(formA), formBView: api.formBGroups(formB), formZones: zones
   });
   const wb = unzipEntry(xlsx, 'xl/workbook.xml');
-  ['Form 1 A', 'Form 1 B', 'Form 1 A Zone 1', 'Form 1 B Zone 1', 'Form 1 A Zone 2', 'Form 1 A Zone 10', 'Form 1 A Zone A', 'Form 1 A 未填 Zone', 'Form 1 B 未填 Zone', 'Form 1 A 貼上', 'Form 1 B 貼上', 'Form 1 A 貼上 Z1', 'Form 1 A 貼上 未填', '貼上說明', 'Sheet1', 'Sheet2'].forEach(name => {
+  ['Form 1 A', 'Form 1 B', 'Form 1 A Zone 1', 'Form 1 B Zone 1', 'Form 1 A Zone 2', 'Form 1 A Zone 10', 'Form 1 A Zone A', 'Form 1 A 未填 Zone', 'Form 1 B 未填 Zone', 'Form 1 A 貼上', 'Form 1 B 貼上', 'Form 1 AB 貼上', 'Form 1 A 貼上 Z1', 'Form 1 B 貼上 Z1', 'Form 1 AB 貼上 Z1', 'Form 1 A 貼上 未填', 'Form 1 AB 貼上 未填', '貼上說明', 'Sheet1', 'Sheet2'].forEach(name => {
     assert(wb.includes('name="' + name + '"'), 'missing sheet ' + name + ' in ' + wb);
   });
   const xmlReviewZ1 = unzipEntry(xlsx, sheetPathByName(xlsx, 'Form 1 A Zone 1'));
@@ -682,6 +690,7 @@ test('Shatin Hospital fixture splits A/B per zone with reconciling totals', () =
   const sheets = api.formOfficialPasteSheets({ formA, formB, formAView, formBView: api.formBGroups(formB) });
   const names = sheets.map(s => s.name);
   assert(names[1] === 'Form 1 A 貼上' && names[2] === 'Form 1 B 貼上');
+  assert(names[3] === api.FORM_OFFICIAL_PASTE_AB_NAME, names.join(','));
   for (let i = 1; i <= 7; i++) {
     assert(names.includes('Form 1 A 貼上 Z' + i) && names.includes('Form 1 B 貼上 Z' + i), 'missing paste Z' + i);
   }
@@ -965,6 +974,55 @@ test('Excel Form 1 A is tree-removal only and B is all other trees; on-screen an
   const consNos = [consS1.A1, consS1.A2, consS1.A3, consS1.A4, consS1.A5, consS1.A6, consS1.A7].filter(Boolean);
   assert(consNos.sort().join(',') === official.formA.map(t => t.no).sort().join(','), 'Construction Sheet1 stays official A: ' + consNos.join(','));
   assert(consNos.includes('Y1') && consNos.includes('P1'), consNos.join(','));
+});
+
+
+test('Official paste A is 25 cols A:Y, B is 26 cols A:Z, and AB layout matches the official 8-row gap', () => {
+  assert(api.FORM_OFFICIAL_PASTE_A_COLS === 25);
+  assert(api.FORM_OFFICIAL_PASTE_B_COLS === 26);
+  assert(api.FORM_OFFICIAL_AB_LEAD === 8);
+  const formA = [
+    ficus('T1', { rec: 'Tree removal', triage: 'Yellow', ht: '10', dbh: '600', health: 'Poor', struct: 'Poor', complete: '28/2/2027', zone: '1' }),
+    ficus('T2', { rec: 'fell', triage: '', ht: '8', dbh: '400', health: 'Fair', struct: 'Fair', zone: '1' })
+  ];
+  const formB = [
+    ficus('T3', { rec: 'Crown cleaning', triage: 'Yellow', ht: '7', dbh: '300', health: 'Fair', struct: 'Fair', zone: '1' }),
+    tree('T4', 'Aleurites moluccana', '石栗', { rec: '', triage: '', ht: '4', dbh: '140', health: 'Fair', struct: 'Fair', zone: '2' }),
+    ficus('T5', { rec: 'Removal of defective branch', triage: '', ht: '6', dbh: '200', health: 'Fair', struct: 'Fair', zone: '2' })
+  ];
+  const formAView = api.formARows(formA);
+  const sheets = api.formOfficialPasteSheets({ formA, formB, formAView, formBView: api.formBGroups(formB) });
+  const names = sheets.map(s => s.name);
+  assert(names[0] === '貼上說明' && names[1] === 'Form 1 A 貼上' && names[2] === 'Form 1 B 貼上' && names[3] === 'Form 1 AB 貼上', names.join(','));
+  assert(names.includes('Form 1 AB 貼上 Z1') && names.includes('Form 1 AB 貼上 Z2'), names.join(','));
+  const xmlA = sheets[1].xml;
+  const xmlB = sheets[2].xml;
+  const xmlAB = sheets[3].xml;
+  assert(/<dimension ref="A1:Y2"\/>/.test(xmlA), 'A used range is exactly 2 rows x Y: ' + xmlA.slice(0, 250));
+  assert(/<dimension ref="A1:Z2"\/>/.test(xmlB), 'B used range is exactly 2 species rows x Z: ' + xmlB.slice(0, 250));
+  // AB = 2 A rows + 8 official lead rows + 2 B rows = 12
+  assert(/<dimension ref="A1:Z12"\/>/.test(xmlAB), 'AB combined shape A1:Z12: ' + xmlAB.slice(0, 300));
+  const a = cellMap(xmlA);
+  assert(a.D1 === 'T1' && a.D2 === 'T2' && !a.D3, JSON.stringify(a));
+  assert(!a.A1 && !a.B1 && !a.Y1, 'A/B/Y stay empty: ' + JSON.stringify({A1:a.A1,B1:a.B1,Y1:a.Y1}));
+  const b = cellMap(xmlB);
+  assert(b.C1 && b.M1 && !b.Z1, JSON.stringify({C1:b.C1,M1:b.M1,Z1:b.Z1}));
+  const ab = cellMap(xmlAB);
+  assert(ab.D1 === 'T1' && ab.D2 === 'T2', JSON.stringify(ab));
+  assert(!ab.C3 && !ab.C4 && !ab.C5 && !ab.C6 && !ab.C7, '5-row official gap stays empty');
+  assert(/Other Trees \(Non-Triage Trees/.test(ab.C8 || ''), 'B title at row 8: ' + ab.C8);
+  assert(/Tree Species/.test(ab.C9 || '') && /From \(m\)/.test(ab.N10 || ''), 'B headers at rows 9-10: ' + ab.C9 + ' / ' + ab.N10);
+  assert(/Aleurites moluccana/.test(ab.C11 || '') && /Ficus microcarpa/.test(ab.C12 || ''), 'B data starts at row 11: ' + ab.C11 + ' / ' + ab.C12);
+  assert(!ab.C13, 'no trailing AB row');
+  const layout = api.officialPasteABLayout(formA, formB, formAView);
+  assert(layout.nA === 2 && layout.nB === 2 && layout.bStart === 11 && layout.titleRow === 8, JSON.stringify({nA:layout.nA,nB:layout.nB,bStart:layout.bStart,titleRow:layout.titleRow}));
+  assert(layout.rows.length === 12);
+  const note = sheets[0].xml;
+  assert(note.includes('Table A 有 2 列') && note.includes('Table B 有 2 列'), note);
+  assert(note.includes('複製區域與貼上區域的大小不同') && note.includes('不能在受保護的官方 Form 一次貼上'));
+  const z1AB = cellMap(sheets.find(s => s.name === 'Form 1 AB 貼上 Z1').xml);
+  // Zone 1: T1,T2 in A; T3 in B → 2 + 8 + 1 = 11 rows
+  assert(z1AB.D1 === 'T1' && z1AB.D2 === 'T2' && /Ficus microcarpa/.test(z1AB.C11 || '') && !z1AB.C12, JSON.stringify(z1AB));
 });
 
 console.log('passed ' + passed + ' tests');

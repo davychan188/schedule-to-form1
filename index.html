@@ -46,7 +46,7 @@
   <label><input type="radio" name="mode" value="construction" checked> Construction（3.3 及 Section 4）</label>
   <label><input type="radio" name="mode" value="private"> Private（不出 Section 4）</label>
 </div>
-<p class="note">檔案只在你的瀏覽器處理，不會上載到伺服器。Remarks 會對照內建缺陷表；學名及中文名會對照發展局 203 種市區常見樹木清單，並提示大小寫及寫法差異（不會自動改名）。亦會檢查品種是否列於第96章《林務規例》（第96A章）或第586章保護名單。匯出 Excel 包含畫面各表及核對提示。Private 模式另有全部 Zone 合共的「Form 1 A 貼上」「Form 1 B 貼上」，以及各 Zone 的「Form 1 A 貼上 Z1」等，欄位對齊 2025 年 9 月官方 Form 1（Form!C42／C51）；每個 Zone 貼到各自一份官方 Form 1 工作簿。舊版仍有 Sheet1／Sheet2 的合共 Form 1，可繼續由 A1 複製到同名工作表。</p>
+<p class="note">檔案只在你的瀏覽器處理，不會上載到伺服器。Remarks 會對照內建缺陷表；學名及中文名會對照發展局 203 種市區常見樹木清單，並提示大小寫及寫法差異（不會自動改名）。亦會檢查品種是否列於第96章《林務規例》（第96A章）或第586章保護名單。匯出 Excel 包含畫面各表及核對提示。Private 模式另有全部 Zone 合共的「Form 1 A 貼上」（A1:Y）、「Form 1 B 貼上」（A1:Z），以及各 Zone 的「Form 1 A 貼上 Z1」等，欄位對齊 2025 年 9 月官方 Form 1 的 TableTree（A:Y）及 TableOtherTrees（A:Z）。請點選單一儲存格 A42／Table B 首列再貼上，不要框選整個表格。受保護的官方 Form 無法一次貼上 A+B（中間 8 列是鎖定的）；「Form 1 AB 貼上」只供核對版面。每個 Zone 貼到各自一份官方 Form 1 工作簿。舊版仍有 Sheet1／Sheet2 的合共 Form 1，可繼續由 A1 複製到同名工作表。</p>
 <div id="photoPathsBox" class="photo-paths noprint">
   <label for="photoPaths">相片路徑</label>
   <textarea id="photoPaths" placeholder="&quot;R:\Photos\T3_Wound on trunk (1).JPG&quot;&#10;&quot;R:\Photos\T3_Wound on trunk (2).JPG&quot;&#10;&quot;R:\Photos\TG-T0175_Co-dominant branches.jpg&quot;&#10;&quot;R:\Photos\AT-0351_Crown.jpg&quot;"></textarea>
@@ -5666,21 +5666,34 @@ function formPasteSheets(rep) {
 
 const FORM_OFFICIAL_PASTE_A_NAME = 'Form 1 A 貼上';
 const FORM_OFFICIAL_PASTE_B_NAME = 'Form 1 B 貼上';
+const FORM_OFFICIAL_PASTE_AB_NAME = 'Form 1 AB 貼上';
 const FORM_OFFICIAL_PASTE_NOTE_NAME = '貼上說明';
-const FORM_OFFICIAL_PASTE_A_COLS = 24;
-const FORM_OFFICIAL_PASTE_B_COLS = 24;
-const FORM_OFFICIAL_PASTE_A_WIDTHS = [3, 3, 14, 16, 28, 4, 4, 8, 10, 10, 4, 10, 16, 16, 4, 12, 28, 4, 4, 4, 4, 14, 12, 12];
-const FORM_OFFICIAL_PASTE_B_WIDTHS = [3, 3, 28, 4, 4, 4, 4, 4, 4, 4, 4, 4, 12, 10, 4, 4, 10, 4, 16, 4, 4, 4, 4, 4];
+// Official Sep 2025 named ranges: TableTree = A:Y (25 cols), TableOtherTrees = A:Z (26 cols).
+// A 24-column A:X copy does not match a selected official table and triggers Excel's
+// 「複製區域與貼上區域的大小不同」 error.
+const FORM_OFFICIAL_PASTE_A_COLS = 25;
+const FORM_OFFICIAL_PASTE_B_COLS = 26;
+const FORM_OFFICIAL_PASTE_A_WIDTHS = [3, 3, 14, 16, 28, 4, 4, 8, 10, 10, 4, 10, 16, 16, 4, 12, 28, 4, 4, 4, 4, 14, 12, 12, 2];
+const FORM_OFFICIAL_PASTE_B_WIDTHS = [3, 3, 28, 4, 4, 4, 4, 4, 4, 4, 4, 4, 12, 10, 4, 4, 10, 4, 16, 4, 4, 4, 4, 4, 2, 2.5];
+const FORM_OFFICIAL_AB_GAP = 5;
+const FORM_OFFICIAL_AB_LEAD = 8; // 5 blank rows + (B) title + 2 header rows, as on Form!43:50
+const FORM_OFFICIAL_B_HEADER_C = 'Tree Species\n樹種 ';
+const FORM_OFFICIAL_B_HEADER_M = 'App. Quantity of Trees\n大約樹木            數量';
+const FORM_OFFICIAL_B_HEADER_N = 'Range of Tree Height\n樹高範圍 ';
+const FORM_OFFICIAL_B_HEADER_S = 'Overall Tree Conditions\n整體樹木狀況';
+const FORM_OFFICIAL_B_HEADER_FROM = 'From (m)\n由（米）';
+const FORM_OFFICIAL_B_HEADER_TO = 'To (m)\n至（米）';
 const FORM_OFFICIAL_PASTE_NOTE_LINES = [
   'Sep 2025 官方 DEVBTMCP Form 1（工作表只有 Form／List／Data，沒有 Sheet1／Sheet2）貼上方法：',
-  '1. 先在官方 Form 用 Add Rows 按鈕（AddTreeBtn／AddOtherTreesBtn）新增足夠列。Table A 現有一列樣本（Acacia confusa台灣相思），請先刪除或清空再貼上。不可用 Excel「插入列」，必須用表格按鈕，否則命名範圍及驗證不會更新。',
-  '2. 複製本檔「Form 1 A 貼上」工作表的 A1:X（只有資料列，沒有表頭）。貼到官方 Form 的 A42（或只複製 C1:X，貼到 C42）。Tree No 在 D 欄（Dept. Tree ID）；C 欄是 TMCP Tree ID，沒有則留空。A、B 欄刻意留空，以對齊官方表格。',
-  '3. 複製「Form 1 B 貼上」的 A1:X，貼到官方 Form 的 A51（或 C1:X 貼到 C51）。數量在 M 欄，樹高由／至在 N／Q 欄，整體狀況在 S 欄。',
-  '4. 日期已補成 dd/mm/yyyy（例如 28/02/2027），長度必須是 10 個字元。',
-  '5. 若整塊貼上出現「不能更改合併儲存格的一部分」，改為只把有資料的錨點欄逐欄貼上：Table A 為 C、D、E、I、J、L、M、N、P、Q、V、W、X；Table B 為 C、M、N、Q、S。',
-  '6. 官方 TotalA 以 D 欄（Dept. Tree ID）計數，Tree No 一定要在 D 欄，否則 A 小計會是 0。',
-  '7. 若 Schedule 有不同 Zone，本檔另有各 Zone 的「Form 1 A 貼上 Z1」「Form 1 B 貼上 Z1」等（Z1＝Zone 1；未填 Zone 為「貼上 未填」）。每個 Zone 須貼到各自一份官方 Form 1 工作簿，貼上方法與合共工作表相同（A 貼到 Form!A42，B 貼到 Form!A51）。',
-  '8. 「Form 1 A 貼上」「Form 1 B 貼上」仍是全部 Zone 合共的資料。審查用「Form 1 A」「Form 1 B」及「Form 1 A Zone 1」等含表頭及小計，不要整表貼到官方 Form。',
+  '1. 先在官方 Form 用 Add Rows 按鈕（AddTreeBtn／AddOtherTreesBtn）新增足夠列（列數見上方今次匯出）。Table A 現有一列樣本（Acacia confusa台灣相思），請先刪除或清空再貼上。不可用 Excel「插入列」，必須用表格按鈕，否則命名範圍及驗證不會更新。',
+  '2. 官方 Table A（TableTree）是 A:Y 共 25 欄，Table B（TableOtherTrees）是 A:Z 共 26 欄。複製「Form 1 A 貼上」的 A1:Y（只有資料列，沒有表頭），然後只點選官方 Form 的一個儲存格 A42 再貼上（或複製 C1:Y 貼到 C42）。不要先框選整個 Table A。Tree No 在 D 欄（Dept. Tree ID）；C 欄是 TMCP Tree ID，沒有則留空。A、B、Y 欄刻意留空，以對齊官方表格。',
+  '3. 再複製「Form 1 B 貼上」的 A1:Z，只點選 Table B 首列的一個儲存格再貼上（空白範本為 A51 或 C51）。若已為 Table A 新增列，Table B 會下移（例如 A 由 1 列增至 5 列，B 由 A51 移到 A55）。數量在 M 欄，樹高由／至在 N／Q 欄，整體狀況在 S 欄。Z 欄刻意留空。',
+  '4. 請不要一次把 Part A 和 Part B 貼進受保護的官方 Form。Table A 與 Table B 之間固定有 8 列（5 列空白 + (B) 標題 + 兩列表頭），這些列是鎖定的；一次貼上會寫入鎖定列而失敗，或因區域大小不同而出現「複製區域與貼上區域的大小不同」。本檔「Form 1 AB 貼上」是 A 資料 + 該 8 列官方間隔 + B 資料（A1:Z），只供核對列數與版面，不能在受保護的官方 Form 一次貼上。',
+  '5. 日期已補成 dd/mm/yyyy（例如 28/02/2027），長度必須是 10 個字元。',
+  '6. 若整塊貼上出現「不能更改合併儲存格的一部分」，改為只把有資料的錨點欄逐欄貼上：Table A 為 C、D、E、I、J、L、M、N、P、Q、V、W、X；Table B 為 C、M、N、Q、S。',
+  '7. 官方 TotalA 以 D 欄（Dept. Tree ID）計數，Tree No 一定要在 D 欄，否則 A 小計會是 0。',
+  '8. 若 Schedule 有不同 Zone，本檔另有各 Zone 的「Form 1 A 貼上 Z1」「Form 1 B 貼上 Z1」「Form 1 AB 貼上 Z1」等（Z1＝Zone 1；未填 Zone 為「貼上 未填」）。每個 Zone 須貼到各自一份官方 Form 1 工作簿，貼上方法與合共工作表相同（A 貼到 Form!A42，B 貼到 Table B 首列）。',
+  '9. 「Form 1 A 貼上」「Form 1 B 貼上」仍是全部 Zone 合共的資料。審查用「Form 1 A」「Form 1 B」及「Form 1 A Zone 1」等含表頭及小計，不要整表貼到官方 Form。',
   '舊版仍有 Sheet1／Sheet2 的官方 Form 1，可繼續由本檔同名工作表 A1 複製（英文、無表頭；分流顏色空白仍用 N.A.）。Sheet1／Sheet2 是全部 Zone 合共，沒有分 Zone 版本。'
 ];
 
@@ -5778,6 +5791,62 @@ function officialPasteBGroups(list) {
     };
   });
 }
+function officialPastePadRow(row, cols) {
+  const out = (row || []).slice();
+  while (out.length < cols) out.push({v: '', s: 0, t: 's'});
+  return out;
+}
+function officialPasteShiftMerges(refs, rowOffset) {
+  return (refs || []).map(ref => ref.replace(/([A-Z]+)(\d+)/g, (_, c, r) => c + (Number(r) + rowOffset)));
+}
+function officialPasteABLayout(formA, formB, formAView) {
+  const aRows = (formAView || formARows(formA || [])).map(officialPasteARow).map(r => officialPastePadRow(r, FORM_OFFICIAL_PASTE_B_COLS));
+  const bRows = officialPasteBGroups(formB || []).map(officialPasteBRow).map(r => officialPastePadRow(r, FORM_OFFICIAL_PASTE_B_COLS));
+  const blank = officialPasteEmptyRow(FORM_OFFICIAL_PASTE_B_COLS);
+  const title = officialPasteEmptyRow(FORM_OFFICIAL_PASTE_B_COLS);
+  officialPasteSet(title, 'C', FORM1_TABLE_B_TITLE);
+  const h1 = officialPasteEmptyRow(FORM_OFFICIAL_PASTE_B_COLS);
+  officialPasteSet(h1, 'C', FORM_OFFICIAL_B_HEADER_C);
+  officialPasteSet(h1, 'M', FORM_OFFICIAL_B_HEADER_M);
+  officialPasteSet(h1, 'N', FORM_OFFICIAL_B_HEADER_N);
+  officialPasteSet(h1, 'S', FORM_OFFICIAL_B_HEADER_S);
+  const h2 = officialPasteEmptyRow(FORM_OFFICIAL_PASTE_B_COLS);
+  officialPasteSet(h2, 'N', FORM_OFFICIAL_B_HEADER_FROM);
+  officialPasteSet(h2, 'Q', FORM_OFFICIAL_B_HEADER_TO);
+  const gap = [];
+  for (let i = 0; i < FORM_OFFICIAL_AB_GAP; i++) gap.push(blank.slice());
+  const rows = aRows.concat(gap, [title, h1, h2], bRows);
+  const nA = aRows.length;
+  const titleRow = nA + FORM_OFFICIAL_AB_GAP + 1;
+  const h1Row = titleRow + 1;
+  const h2Row = titleRow + 2;
+  const bStart = nA + FORM_OFFICIAL_AB_LEAD + 1;
+  const merges = officialMergesA(nA).concat([
+    'C' + titleRow + ':X' + titleRow,
+    'C' + h1Row + ':L' + h2Row,
+    'M' + h1Row + ':M' + h2Row,
+    'N' + h1Row + ':R' + h1Row,
+    'S' + h1Row + ':X' + h2Row,
+    'N' + h2Row + ':P' + h2Row,
+    'Q' + h2Row + ':R' + h2Row
+  ], officialPasteShiftMerges(officialMergesB(bRows.length), bStart - 1));
+  return { rows, merges, nA, nB: bRows.length, bStart, titleRow };
+}
+function officialPasteABSheet(name, formA, formB, formAView) {
+  const layout = officialPasteABLayout(formA, formB, formAView);
+  return xSheet(name, layout.rows, FORM_OFFICIAL_PASTE_B_COLS, FORM_OFFICIAL_PASTE_B_WIDTHS, layout.merges);
+}
+function officialPasteNoteRows(rep) {
+  const nA = (rep.formA || []).length;
+  const nB = officialPasteBGroups(rep.formB || []).length;
+  const treeB = (rep.formB || []).length;
+  const total = nA + treeB;
+  const counts = [
+    '今次匯出：Table A 有 ' + nA + ' 列（只含建議為 Tree removal 的樹木），Table B 有 ' + nB + ' 列（按樹種合併的其餘有效樹木，共 ' + treeB + ' 棵）。有效樹木總數（A + B 棵數）為 ' + total + '。',
+    '請用 Add Rows 把官方 Table A 加至不少於 ' + nA + ' 列、Table B 加至不少於 ' + nB + ' 列。若官方表格列數多於匯出列數，只點選一個儲存格再貼上，不要框選整個表格，否則會出現「複製區域與貼上區域的大小不同」。'
+  ];
+  return counts.concat(FORM_OFFICIAL_PASTE_NOTE_LINES).map(line => [{v: line, s: 0, t: 's'}]);
+}
 function officialPasteSheetPair(nameA, nameB, formA, formB, formAView) {
   const aRows = (formAView || formARows(formA || [])).map(officialPasteARow);
   const bRows = officialPasteBGroups(formB || []).map(officialPasteBRow);
@@ -5787,17 +5856,23 @@ function officialPasteSheetPair(nameA, nameB, formA, formB, formAView) {
   ];
 }
 function formOfficialPasteSheets(rep) {
-  const used = new Set([FORM_OFFICIAL_PASTE_NOTE_NAME, FORM_OFFICIAL_PASTE_A_NAME, FORM_OFFICIAL_PASTE_B_NAME]);
-  const note = FORM_OFFICIAL_PASTE_NOTE_LINES.map(line => [{v: line, s: 0, t: 's'}]);
-  const combined = officialPasteSheetPair(FORM_OFFICIAL_PASTE_A_NAME, FORM_OFFICIAL_PASTE_B_NAME, rep.formA, rep.formB, rep.formAView);
-  const zoneSheets = formZonesOf(rep).flatMap(z => officialPasteSheetPair(
-    form1ZonePasteSheetName('A', z.key, used),
-    form1ZonePasteSheetName('B', z.key, used),
-    z.formA, z.formB, z.formAView
-  ));
+  const used = new Set([FORM_OFFICIAL_PASTE_NOTE_NAME, FORM_OFFICIAL_PASTE_A_NAME, FORM_OFFICIAL_PASTE_B_NAME, FORM_OFFICIAL_PASTE_AB_NAME]);
+  const note = officialPasteNoteRows(rep);
+  const pair = officialPasteSheetPair(FORM_OFFICIAL_PASTE_A_NAME, FORM_OFFICIAL_PASTE_B_NAME, rep.formA, rep.formB, rep.formAView);
+  const ab = officialPasteABSheet(FORM_OFFICIAL_PASTE_AB_NAME, rep.formA, rep.formB, rep.formAView);
+  const zoneSheets = [];
+  formZonesOf(rep).forEach(z => {
+    zoneSheets.push.apply(zoneSheets, officialPasteSheetPair(
+      form1ZonePasteSheetName('A', z.key, used),
+      form1ZonePasteSheetName('B', z.key, used),
+      z.formA, z.formB, z.formAView
+    ));
+    zoneSheets.push(officialPasteABSheet(form1ZonePasteSheetName('AB', z.key, used), z.formA, z.formB, z.formAView));
+  });
   return [
     xSheet(FORM_OFFICIAL_PASTE_NOTE_NAME, note, 1, [100]),
-    ...combined,
+    ...pair,
+    ab,
     ...zoneSheets
   ];
 }
@@ -6787,7 +6862,7 @@ function buildPrivateXlsx(rep) {
     s6.push([{v: d.nos, s: 0, t: 's'}]);
   }
   const excel = excelForm1FromActive(reportActiveTrees(rep));
-  const usedNames = new Set(['Section 5', 'Section 6', 'Form 1 A', 'Form 1 B', FORM_OFFICIAL_PASTE_NOTE_NAME, FORM_OFFICIAL_PASTE_A_NAME, FORM_OFFICIAL_PASTE_B_NAME, 'Sheet1', 'Sheet2']);
+  const usedNames = new Set(['Section 5', 'Section 6', 'Form 1 A', 'Form 1 B', FORM_OFFICIAL_PASTE_NOTE_NAME, FORM_OFFICIAL_PASTE_A_NAME, FORM_OFFICIAL_PASTE_B_NAME, FORM_OFFICIAL_PASTE_AB_NAME, 'Sheet1', 'Sheet2']);
   const review = form1ReviewSheets(excel.formA, excel.formB, excel.formAView, excel.formBView, 'Form 1 A', 'Form 1 B');
   const zoneReview = excel.formZones.flatMap(z => form1ReviewSheets(
     z.formA, z.formB, z.formAView, z.formBView,
@@ -7211,7 +7286,7 @@ function run(file) {
       ${otherGroups.map(g => `<p>${esc(g.label)}:<br>${ids(g.trees)}</p>`).join('')}
       ${form1TablesHtml(formA, formB, formAView, formBView)}
       ${form1ZonesHtml(formZones)}
-      <p class="note">2025 年 9 月官方 Form 1（只有 Form／List／Data，沒有 Sheet1／Sheet2）：請用匯出 Excel 的「Form 1 A 貼上」「Form 1 B 貼上」（全部 Zone 合共）。若有不同 Zone，請用「Form 1 A 貼上 Z1」「Form 1 B 貼上 Z1」等，每個 Zone 貼到各自一份官方 Form 1 工作簿。先在官方表格用 Add Rows 新增足夠列並清空 Table A 樣本列，再複製 A1 起的資料，貼到 Form!A42（Table A）及 Form!A51（Table B）。Tree No 在 D 欄。若合併儲存格貼上出錯，改為逐欄貼到錨點格。舊版有 Sheet1／Sheet2 的 Form 1，仍可複製同名工作表（合共資料，沒有分 Zone）。</p>
+      <p class="note">2025 年 9 月官方 Form 1（只有 Form／List／Data，沒有 Sheet1／Sheet2）：請用匯出 Excel 的「Form 1 A 貼上」A1:Y 及「Form 1 B 貼上」A1:Z（全部 Zone 合共），對齊官方 Table A（A:Y，由 A42）及 Table B（A:Z，空白範本由 A51；若已為 A 新增列，B 會下移）。先用 Add Rows 加足夠列並清空 Table A 樣本，然後只點選一個儲存格再貼上，不要框選整個表格（否則會因欄數或列數不同而無法貼上）。受保護的官方 Form 無法一次貼上 A+B，因兩表之間 8 列是鎖定的；「Form 1 AB 貼上」只供核對版面。若有不同 Zone，請用各 Zone 貼上工作表，每個 Zone 貼到各自一份官方 Form 1。Tree No 在 D 欄。若合併儲存格貼上出錯，改為逐欄貼到錨點格。舊版有 Sheet1／Sheet2 的 Form 1，仍可複製同名工作表（合共資料，沒有分 Zone）。</p>
       <p class="note">品種摘要見 Section 5。有效總數 ${active.length}（已排除 Removed）。TPRP ${tprpN}／新發現 ${newN}。工作表：${esc(usedSheet)}</p>
       </div>
     `;
