@@ -103,6 +103,10 @@ function loadApi() {
       recItemIsTreeRemoval,
       recommendationIsDefectivePartPruning,
       recItemIsDefectivePartPruning,
+      splitFormABOfficial,
+      splitFormABByTreeRemoval,
+      excelForm1FromActive,
+      reportActiveTrees,
       remedialEnglish,
       remedialFormLabel,
       formARows,
@@ -543,10 +547,13 @@ test('Official paste combined remedial becomes Others; review Excel and Sheet1 s
   assert(wb.includes('Form 1 A 貼上') && wb.includes('Form 1 B 貼上') && wb.includes('貼上說明'), wb);
   assert(wb.includes('Sheet1') && wb.includes('Sheet2') && wb.includes('Form 1 A') && wb.includes('Form 1 B'), wb);
   const xmlReview = unzipEntry(xlsx, sheetPathByName(xlsx, 'Form 1 A'));
-  assert(xmlReview.includes('Others 其他: Crown cleaning, Crown reduction') && xmlReview.includes('28/02/2027'), xmlReview);
+  assert(xmlReview.includes('Sub-total No. of Trees in Table (A): 0') && xmlReview.includes('Total No. of Trees (A + B) : 3'), xmlReview);
+  assert(!xmlReview.includes('Crown cleaning, Crown reduction'), 'Excel Form 1 A is tree-removal only: ' + xmlReview.slice(0, 400));
+  const xmlReviewB = unzipEntry(xlsx, sheetPathByName(xlsx, 'Form 1 B'));
+  assert(xmlReviewB.includes('Ficus microcarpa細葉榕') && xmlReviewB.includes('Sub-total No. of Trees in Table (B): 3'), xmlReviewB);
   const xmlOfficial = unzipEntry(xlsx, sheetPathByName(xlsx, 'Form 1 A 貼上'));
   const paste = cellMap(xmlOfficial);
-  assert(paste.D1 === 'T1' && paste.Q1 === 'Others 其他: Crown cleaning, Crown reduction' && paste.V1 === '28/02/2027', JSON.stringify(paste));
+  assert(!paste.D1, 'Excel Form 1 A 貼上 has no non-removal trees, got ' + JSON.stringify(paste));
 });
 
 test('per-zone Form 1 A/B keeps combined totals, sorts numeric zones, and groups blank Zone', () => {
@@ -612,11 +619,18 @@ test('per-zone Form 1 A/B keeps combined totals, sorts numeric zones, and groups
     assert(wb.includes('name="' + name + '"'), 'missing sheet ' + name + ' in ' + wb);
   });
   const xmlReviewZ1 = unzipEntry(xlsx, sheetPathByName(xlsx, 'Form 1 A Zone 1'));
-  assert(xmlReviewZ1.includes('Zone 1') && xmlReviewZ1.includes('Sub-total No. of Trees in Table (A): 1') && xmlReviewZ1.includes('Total No. of Trees (A + B) : 2'), xmlReviewZ1);
+  assert(xmlReviewZ1.includes('Zone 1') && xmlReviewZ1.includes('Sub-total No. of Trees in Table (A): 0') && xmlReviewZ1.includes('Total No. of Trees (A + B) : 2'), xmlReviewZ1);
   const xmlCombined = unzipEntry(xlsx, sheetPathByName(xlsx, 'Form 1 A'));
-  assert(xmlCombined.includes('Sub-total No. of Trees in Table (A): 5') && xmlCombined.includes('Total No. of Trees (A + B) : 8'), xmlCombined);
+  assert(xmlCombined.includes('Sub-total No. of Trees in Table (A): 1') && xmlCombined.includes('Total No. of Trees (A + B) : 8'), xmlCombined);
+  assert(xmlCombined.includes('T4') && xmlCombined.includes('Removal 移除'), xmlCombined);
+  const xmlZ10 = unzipEntry(xlsx, sheetPathByName(xlsx, 'Form 1 A Zone 10'));
+  assert(xmlZ10.includes('T4') && xmlZ10.includes('Sub-total No. of Trees in Table (A): 1') && xmlZ10.includes('Total No. of Trees (A + B) : 1'), xmlZ10);
   const xmlSheet1 = unzipEntry(xlsx, sheetPathByName(xlsx, 'Sheet1'));
-  assert(/<dimension ref="A1:M5"\/>/.test(xmlSheet1), 'Sheet1 stays combined-only');
+  assert(/<dimension ref="A1:M1"\/>/.test(xmlSheet1), 'Sheet1 is tree-removal only: ' + xmlSheet1.slice(0, 200));
+  const s1 = cellMap(xmlSheet1);
+  assert(s1.A1 === 'T4' && s1.L1 === 'Tree removal', JSON.stringify(s1));
+  const pasteExcelA = cellMap(unzipEntry(xlsx, sheetPathByName(xlsx, 'Form 1 A 貼上')));
+  assert(pasteExcelA.D1 === 'T4' && !pasteExcelA.D2, JSON.stringify(pasteExcelA));
 
   const docx = api.buildPrivateDocx({
     mode: 'private', project: 'Test', monthYear: '', section5Intro: '', section6Intro: '',
@@ -865,6 +879,92 @@ test('Removal/remove of defective or dead branch/trunk is Structural Pruning, no
   assert(api.isRemoved('Removal of defective branch') === false);
   assert(api.assignPrivateTriage(ficus('Y', { ht: '9', dbh: '200', triage: '' })) === 'Yellow');
   assert(api.assignPrivateTriage(deadTree('B', { ht: '12', dbh: '600', triage: 'Yellow' })) === 'Black');
+});
+
+
+test('Excel Form 1 A is tree-removal only and B is all other trees; on-screen and Word keep the official split', () => {
+  const active = [
+    ficus('R1', { zone: '1', triage: 'Yellow', rec: 'Tree removal', ht: '10', dbh: '600', health: 'Poor', struct: 'Poor' }),
+    ficus('R2', { zone: '1', triage: '', rec: 'fell', ht: '6', dbh: '200', health: 'Fair', struct: 'Fair' }),
+    ficus('R3', { zone: '2', triage: 'N.A.', rec: 'removal', ht: '5', dbh: '180', health: 'Fair', struct: 'Fair' }),
+    ficus('Y1', { zone: '1', triage: 'Yellow', rec: 'Crown cleaning', ht: '9', dbh: '500', health: 'Fair', struct: 'Fair' }),
+    ficus('P1', { zone: '2', triage: '', rec: 'Removal of defective branch', ht: '8', dbh: '400', health: 'Fair', struct: 'Fair' }),
+    ficus('P2', { zone: '2', triage: 'Orange', rec: 'Removal of dead trunk', ht: '7', dbh: '350', health: 'Poor', struct: 'Poor' }),
+    deadTree('D1', { zone: '1', triage: 'Black', rec: '', ht: '12', dbh: '700', health: 'Dead', struct: 'Poor' }),
+    ficus('N1', { zone: '3', triage: '', rec: '', ht: '4', dbh: '140', health: 'Fair', struct: 'Fair' }),
+    ficus('X1', { zone: '1', triage: 'Yellow', rec: 'tree removal', remarks: 'Removed', ht: '8', dbh: '300' })
+  ];
+  assert(api.isRemoved(active[8].remarks) === true);
+  const kept = active.filter(t => !api.isRemoved(t.remarks));
+  const official = api.splitFormABOfficial(kept);
+  const excel = api.splitFormABByTreeRemoval(kept);
+  assert(official.formA.map(t => t.no).sort().join(',') === 'D1,P1,P2,R1,R2,R3,Y1', official.formA.map(t => t.no).join(','));
+  assert(excel.formA.map(t => t.no).sort().join(',') === 'R1,R2,R3', 'Excel A ' + excel.formA.map(t => t.no).join(','));
+  assert(excel.formB.map(t => t.no).sort().join(',') === 'D1,N1,P1,P2,Y1', 'Excel B ' + excel.formB.map(t => t.no).join(','));
+  assert(excel.formA.length + excel.formB.length === kept.length);
+  assert(excel.formA.every(t => api.recommendationHasTreeRemoval(t.rec)));
+  assert(excel.formB.every(t => !api.recommendationHasTreeRemoval(t.rec)));
+  const pack = api.excelForm1FromActive(kept);
+  assert(pack.formZones.find(z => z.key === '1').formA.map(t => t.no).sort().join(',') === 'R1,R2');
+  assert(pack.formZones.find(z => z.key === '1').formB.map(t => t.no).sort().join(',') === 'D1,Y1');
+  assert(pack.formZones.find(z => z.key === '1').totalAB === 4);
+  assert(pack.formZones.find(z => z.key === '2').formA.map(t => t.no).join(',') === 'R3');
+  assert(pack.formZones.find(z => z.key === '2').formB.map(t => t.no).sort().join(',') === 'P1,P2');
+  assert(pack.formZones.find(z => z.key === '3').formA.length === 0 && pack.formZones.find(z => z.key === '3').formB.map(t => t.no).join(',') === 'N1');
+
+  const html = api.form1TablesHtml(official.formA, official.formB, api.formARows(official.formA), api.formBGroups(official.formB));
+  assert(html.includes('Y1') && html.includes('Crown cleaning 清理樹冠'), 'on-screen official A still has Yellow / crown cleaning');
+  assert(html.includes('D1'), 'on-screen official A still has Black dead tree');
+
+  const officialView = { formA: official.formA, formB: official.formB, formAView: api.formARows(official.formA), formBView: api.formBGroups(official.formB), formZones: api.formZoneReports(official.formA, official.formB) };
+  const rep = {
+    mode: 'private', project: 'Test', monthYear: '', section5Intro: '', section6Intro: '',
+    species: [], total: kept.length, triageRows: [], recSummary: [], recTable1: [], recDetails: [],
+    ...officialView
+  };
+  const xlsx = api.buildPrivateXlsx(rep);
+  const xmlA = unzipEntry(xlsx, sheetPathByName(xlsx, 'Form 1 A'));
+  const xmlB = unzipEntry(xlsx, sheetPathByName(xlsx, 'Form 1 B'));
+  assert(xmlA.includes('Sub-total No. of Trees in Table (A): 3') && xmlA.includes('Total No. of Trees (A + B) : 8'), xmlA);
+  assert(xmlA.includes('R1') && xmlA.includes('R2') && xmlA.includes('R3') && xmlA.includes('Removal 移除'), xmlA);
+  assert(!xmlA.includes('Y1') && !xmlA.includes('P1') && !xmlA.includes('D1') && !xmlA.includes('N1'), 'non-removal must not be in Excel A');
+  assert(xmlB.includes('Sub-total No. of Trees in Table (B): 5') && xmlB.includes('Total No. of Trees (A + B) : 8'), xmlB);
+  const pasteA = cellMap(unzipEntry(xlsx, sheetPathByName(xlsx, 'Form 1 A 貼上')));
+  assert([pasteA.D1, pasteA.D2, pasteA.D3].sort().join(',') === 'R1,R2,R3' && !pasteA.D4, JSON.stringify(pasteA));
+  const z1A = cellMap(unzipEntry(xlsx, sheetPathByName(xlsx, 'Form 1 A 貼上 Z1')));
+  assert([z1A.D1, z1A.D2].sort().join(',') === 'R1,R2' && !z1A.D3, JSON.stringify(z1A));
+  const z2A = cellMap(unzipEntry(xlsx, sheetPathByName(xlsx, 'Form 1 A 貼上 Z2')));
+  assert(z2A.D1 === 'R3' && !z2A.D2, JSON.stringify(z2A));
+  const xmlReviewZ1 = unzipEntry(xlsx, sheetPathByName(xlsx, 'Form 1 A Zone 1'));
+  assert(xmlReviewZ1.includes('Sub-total No. of Trees in Table (A): 2') && xmlReviewZ1.includes('Total No. of Trees (A + B) : 4'), xmlReviewZ1);
+  const s1 = cellMap(unzipEntry(xlsx, sheetPathByName(xlsx, 'Sheet1')));
+  assert([s1.A1, s1.A2, s1.A3].sort().join(',') === 'R1,R2,R3' && !s1.A4, JSON.stringify({A1:s1.A1,A2:s1.A2,A3:s1.A3,L1:s1.L1,L2:s1.L2,L3:s1.L3}));
+  assert([s1.L1, s1.L2, s1.L3].every(v => v === 'Tree removal'), JSON.stringify(s1));
+
+  const docx = api.buildPrivateDocx(rep);
+  const docDir = fs.mkdtempSync(path.join(os.tmpdir(), 'form1-excel-split-docx-'));
+  const docFile = path.join(docDir, 'out.docx');
+  fs.writeFileSync(docFile, Buffer.from(docx));
+  const docXml = execFileSync('python3', ['-c',
+    'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); sys.stdout.write(z.read("word/document.xml").decode("utf-8"))',
+    docFile
+  ], { encoding: 'utf8' });
+  fs.rmSync(docDir, { recursive: true, force: true });
+  assert(docXml.includes('Y1') && docXml.includes('Crown cleaning 清理樹冠'), 'Word keeps official A');
+  assert(docXml.includes('Sub-total No. of Trees in Table (A): 7'), docXml);
+  assert(docXml.includes('Total No. of Trees (A + B) : 8'));
+
+  const cons = api.buildXlsx({
+    mode: 'construction', groupIntro: '', section4Body: 'body', species: [], total: 2, groupBlocks: [],
+    formA: official.formA, formB: official.formB, table1Origin: {}
+  });
+  const consWb = unzipEntry(cons, 'xl/workbook.xml');
+  assert(/<sheet name="Sheet1"/.test(consWb) && /<sheet name="Sheet2"/.test(consWb), consWb);
+  assert(!/Form 1 A 貼上/.test(consWb), 'Construction Excel must not gain official paste sheets');
+  const consS1 = cellMap(unzipEntry(cons, sheetPathByName(cons, 'Sheet1')));
+  const consNos = [consS1.A1, consS1.A2, consS1.A3, consS1.A4, consS1.A5, consS1.A6, consS1.A7].filter(Boolean);
+  assert(consNos.sort().join(',') === official.formA.map(t => t.no).sort().join(','), 'Construction Sheet1 stays official A: ' + consNos.join(','));
+  assert(consNos.includes('Y1') && consNos.includes('P1'), consNos.join(','));
 });
 
 console.log('passed ' + passed + ' tests');

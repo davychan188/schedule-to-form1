@@ -5409,6 +5409,36 @@ function recItemIsTreeRemoval(item) {
 function recommendationHasTreeRemoval(raw) {
   return recItems(raw).some(recItemIsTreeRemoval);
 }
+// Official on-screen / Word split: triage colour or a real recommendation.
+function splitFormABOfficial(list) {
+  const formA = (list || []).filter(t => /yellow|orange|red|black/i.test(t.triage) || (t.rec && !/^(n\.?a\.?|-|no mitigation)/i.test(t.rec)));
+  const formB = (list || []).filter(t => !formA.includes(t));
+  return { formA, formB };
+}
+// Excel Form 1 A/B: A is only standalone Tree removal recommendations
+// (removal / fell / tree removal, etc.). Removal of defective/dead branch or
+// trunk is Structural Pruning and stays in B with every other non-removal tree.
+function splitFormABByTreeRemoval(list) {
+  const formA = (list || []).filter(t => recommendationHasTreeRemoval(t && t.rec));
+  const formB = (list || []).filter(t => !formA.includes(t));
+  return { formA, formB };
+}
+function form1Pack(formA, formB) {
+  return {
+    formA: formA || [],
+    formB: formB || [],
+    formAView: formARows(formA || []),
+    formBView: formBGroups(formB || []),
+    formZones: formZoneReports(formA || [], formB || [])
+  };
+}
+function excelForm1FromActive(list) {
+  const split = splitFormABByTreeRemoval(list);
+  return form1Pack(split.formA, split.formB);
+}
+function reportActiveTrees(rep) {
+  return (rep && rep.formA || []).concat(rep && rep.formB || []);
+}
 // Official Form 1 has no generic "Pruning" item. "Removal/remove of defective
 // or dead branch/trunk" is pruning work (already in the Tree pruning count),
 // so it maps to official List!X Structural Pruning 結構修剪  (trailing space).
@@ -6756,22 +6786,24 @@ function buildPrivateXlsx(rep) {
     s6.push([{v: d.label, s: 2, t: 's'}]);
     s6.push([{v: d.nos, s: 0, t: 's'}]);
   }
+  const excel = excelForm1FromActive(reportActiveTrees(rep));
   const usedNames = new Set(['Section 5', 'Section 6', 'Form 1 A', 'Form 1 B', FORM_OFFICIAL_PASTE_NOTE_NAME, FORM_OFFICIAL_PASTE_A_NAME, FORM_OFFICIAL_PASTE_B_NAME, 'Sheet1', 'Sheet2']);
-  const review = form1ReviewSheets(rep.formA, rep.formB, rep.formAView, rep.formBView, 'Form 1 A', 'Form 1 B');
-  const zoneReview = formZonesOf(rep).flatMap(z => form1ReviewSheets(
+  const review = form1ReviewSheets(excel.formA, excel.formB, excel.formAView, excel.formBView, 'Form 1 A', 'Form 1 B');
+  const zoneReview = excel.formZones.flatMap(z => form1ReviewSheets(
     z.formA, z.formB, z.formAView, z.formBView,
     form1ZoneReviewSheetName('A', z.key, usedNames),
     form1ZoneReviewSheetName('B', z.key, usedNames),
     z.label
   ));
+  const excelRep = Object.assign({}, rep, excel);
   return packXlsx([
     xSheet('Section 5', s5, 4, [10, 42, 28, 16]),
     xSheet('Section 6', s6, 3, [42, 16, 60]),
     ...review,
     ...zoneReview,
-    ...formOfficialPasteSheets(rep),
+    ...formOfficialPasteSheets(excelRep),
     ...checkSheets(rep),
-    ...formPasteSheets(rep)
+    ...formPasteSheets(excelRep)
   ]);
 }
 function buildXlsx(rep) {
