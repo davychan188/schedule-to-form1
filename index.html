@@ -5457,6 +5457,101 @@ function recItemIsTreeRemoval(item) {
 function recommendationHasTreeRemoval(raw) {
   return recItems(raw).some(recItemIsTreeRemoval);
 }
+// Section 6 / recommendation tables: a tree may belong to every matching
+// category at once (additive). "Other" is leftover measures that are not one
+// of the named categories — not trees left after exclusive assignment.
+const REC_SECTION6_PRUNE_RE = /crown cleaning|crown reduction|crown raising|crown thinning|pruning|selective|defective (?:branch|trunk)|dead (?:trunk|branch)|co-dominant|epicormic/i;
+const REC_SECTION6_MONITOR_RE = /keep\s*monitoring|\bmonitoring\b/i;
+const REC_SECTION6_PEST_RE = /pest\s*control|mistletoe/i;
+const REC_SECTION6_REINSPECT_RE = /re-?inspection/i;
+const REC_SECTION6_FORM2_RE = /form\s*2(?:\s*assessment)?|表格\s*2(?:\s*評估)?/i;
+const REC_SECTION6_INSTALL_RE = /installation of support(?:ing)?\s*system|supporting system|cabl(?:e|ing)|brac(?:e|ing)|propp(?:ing)?|纜索|拉纜|支柱/i;
+function recItemIsSection6Named(item) {
+  const it = normalizeRecItem(item);
+  if (!it || /^(n\.?a\.?|-)$/i.test(it)) return true;
+  if (recItemIsTreeRemoval(it)) return true;
+  if (REC_SECTION6_PRUNE_RE.test(it) || recItemIsDefectivePartPruning(it)) return true;
+  if (REC_SECTION6_REINSPECT_RE.test(it)) return true;
+  if (REC_SECTION6_MONITOR_RE.test(it)) return true;
+  if (REC_SECTION6_PEST_RE.test(it)) return true;
+  if (REC_SECTION6_FORM2_RE.test(it)) return true;
+  if (REC_SECTION6_INSTALL_RE.test(it)) return true;
+  return false;
+}
+function buildRecommendationSummary(active) {
+  const list = active || [];
+  const prune = list.filter(t => REC_SECTION6_PRUNE_RE.test(t.rec));
+  const removal = list.filter(t => recommendationHasTreeRemoval(t.rec));
+  const reinspect = list.filter(t => REC_SECTION6_REINSPECT_RE.test(t.rec));
+  const monitor = list.filter(t => REC_SECTION6_MONITOR_RE.test(t.rec));
+  const pest = list.filter(t => REC_SECTION6_PEST_RE.test(t.rec));
+  const form2 = list.filter(t => REC_SECTION6_FORM2_RE.test(t.rec));
+  const installation = list.filter(t => REC_SECTION6_INSTALL_RE.test(t.rec));
+  const otherMap = {};
+  list.forEach(t => {
+    const raw = s(t && t.rec);
+    if (!raw || /^(n\.?a\.?|-)$/i.test(raw)) return;
+    recItems(raw).forEach(item => {
+      if (recItemIsSection6Named(item)) return;
+      const k = normalizeRecItem(item);
+      if (!k) return;
+      if (!otherMap[k]) otherMap[k] = [];
+      if (!otherMap[k].some(x => x.no === t.no)) otherMap[k].push(t);
+    });
+  });
+  const otherGroups = Object.keys(otherMap)
+    .sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()))
+    .map(k => ({ label: k, n: otherMap[k].length, nos: joinNos(otherMap[k]), trees: otherMap[k] }));
+  const otherTreeNos = new Set();
+  otherGroups.forEach(g => g.trees.forEach(t => otherTreeNos.add(t.no)));
+  const pruneIds = [...new Set(prune.map(t => t.no))];
+  const removalIds = removal.map(t => t.no);
+  const reinspectIds = reinspect.map(t => t.no);
+  const monitorIds = monitor.map(t => t.no);
+  const pestIds = pest.map(t => t.no);
+  const form2Ids = form2.map(t => t.no);
+  const installationIds = installation.map(t => t.no);
+  const otherPhrase = !otherGroups.length ? ''
+    : otherGroups.length === 1
+      ? `, and ${otherGroups[0].n} for ${otherGroups[0].label}`
+      : `, and ${otherTreeNos.size} for other mitigation measures (${otherGroups.map(g => g.label).join('; ')})`;
+  const section6Intro = `A total of ${pruneIds.length} trees were recommended for pruning, ${removalIds.length} for tree removal, ${reinspectIds.length} for re-inspection, ${monitorIds.length} for keep monitoring, ${pestIds.length} for pest control, ${form2Ids.length} for Form 2 Assessment, and ${installationIds.length} for Installation of supporting system${otherPhrase}. (See Table 1). A tree may be listed under more than one recommendation. The proposed mitigations for specific trees are summarised in the table (See Table 2). For details, please refer to Section 7 – Appendix D (Tree inventory).`;
+  const recSummary = [
+    { label: 'Pruning (unique, no duplicate tree no.)', n: pruneIds.length, nos: joinNos(pruneIds) },
+    { label: 'Tree removal', n: removalIds.length, nos: joinNos(removalIds) },
+    { label: 'Re-inspection', n: reinspectIds.length, nos: joinNos(reinspectIds) },
+    { label: 'Keep monitoring', n: monitorIds.length, nos: joinNos(monitorIds) },
+    { label: 'Pest control / mistletoe', n: pestIds.length, nos: joinNos(pestIds) },
+    { label: 'Form 2 Assessment', n: form2Ids.length, nos: joinNos(form2Ids) },
+    { label: 'Installation of supporting system', n: installationIds.length, nos: joinNos(installationIds) },
+    ...otherGroups.map(g => ({ label: g.label, n: g.n, nos: g.nos }))
+  ];
+  const recTable1 = [
+    { label: 'Tree pruning', n: pruneIds.length },
+    { label: 'Tree removal', n: removalIds.length },
+    { label: 'Re-inspection', n: reinspectIds.length },
+    { label: 'Keep monitoring', n: monitorIds.length },
+    { label: 'Pest control / mistletoe', n: pestIds.length },
+    { label: 'Form 2 Assessment', n: form2Ids.length },
+    { label: 'Installation of supporting system', n: installationIds.length },
+    ...otherGroups.map(g => ({ label: g.label, n: g.n }))
+  ];
+  const recDetails = [
+    { label: 'Tree pruning', nos: joinNos(pruneIds) },
+    { label: 'Tree removal', nos: joinNos(removalIds) },
+    { label: 'Re-inspection', nos: joinNos(reinspectIds) },
+    { label: 'Keep monitoring', nos: joinNos(monitorIds) },
+    { label: 'Pest control / mistletoe', nos: joinNos(pestIds) },
+    { label: 'Form 2 Assessment', nos: joinNos(form2Ids) },
+    { label: 'Installation of supporting system', nos: joinNos(installationIds) },
+    ...otherGroups.map(g => ({ label: g.label, nos: g.nos }))
+  ];
+  return {
+    prune, removal, reinspect, monitor, pest, form2, installation, otherGroups,
+    pruneIds, removalIds, reinspectIds, monitorIds, pestIds, form2Ids, installationIds,
+    recSummary, recTable1, recDetails, section6Intro
+  };
+}
 // Official on-screen / Word split: triage colour or a real recommendation.
 function splitFormABOfficial(list) {
   const formA = (list || []).filter(t => /yellow|orange|red|black/i.test(t.triage) || (t.rec && !/^(n\.?a\.?|-|no mitigation)/i.test(t.rec)));
@@ -7090,29 +7185,21 @@ function run(file) {
     const dom = (liveSpRows.length ? liveSpRows : Object.entries(species)).sort((a,b)=>b[1].n-a[1].n)[0];
     const domSci = dom ? dom[0].split('|')[0] : 'N.A.';
     const domRest = dom ? `${dom[0].split('|')[1]} (${dom[1].n})`.trim() : '';
-    const PRUNE = /crown cleaning|crown reduction|crown raising|crown thinning|pruning|selective|defective (?:branch|trunk)|dead (?:trunk|branch)|co-dominant|epicormic/i;
-    const prune = active.filter(t => PRUNE.test(t.rec));
-    const removal = active.filter(t => recommendationHasTreeRemoval(t.rec));
-    const monitor = active.filter(t => /keep monitoring|monitoring/i.test(t.rec));
-    const pest = active.filter(t => /pest control|mistletoe/i.test(t.rec));
-    const others = active.filter(t => t.rec && !/^(n\.?a\.?|-|)$/i.test(t.rec) && !PRUNE.test(t.rec) && !recommendationHasTreeRemoval(t.rec) && !/keep monitoring|monitoring|pest control|mistletoe|re-inspection/i.test(t.rec));
-    const otherGroups = [];
-    {
-      const map = {};
-      others.forEach(t => {
-        const k = s(t.rec);
-        if (!map[k]) map[k] = [];
-        map[k].push(t);
-      });
-      Object.keys(map).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())).forEach(k => {
-        otherGroups.push({label: k, n: map[k].length, nos: joinNos(map[k]), trees: map[k]});
-      });
-    }
-    const pruneIds = [...new Set(prune.map(t => t.no))];
-    const monitorIds = monitor.map(t => t.no);
-    const pestIds = pest.map(t => t.no);
-    const removalIds = removal.map(t => t.no);
-    const reinspect = active.filter(t => /re-inspection/i.test(t.rec)).map(t => t.no);
+    const recBuckets = buildRecommendationSummary(active);
+    const prune = recBuckets.prune;
+    const removal = recBuckets.removal;
+    const monitor = recBuckets.monitor;
+    const pest = recBuckets.pest;
+    const form2 = recBuckets.form2;
+    const installation = recBuckets.installation;
+    const otherGroups = recBuckets.otherGroups;
+    const pruneIds = recBuckets.pruneIds;
+    const monitorIds = recBuckets.monitorIds;
+    const pestIds = recBuckets.pestIds;
+    const removalIds = recBuckets.removalIds;
+    const reinspect = recBuckets.reinspectIds;
+    const form2Ids = recBuckets.form2Ids;
+    const installationIds = recBuckets.installationIds;
     const triage = col => active.filter(t => new RegExp('^'+col+'$','i').test(t.triage));
     const y = triage('Yellow'), o = triage('Orange'), reds = triage('Red'), blk = triage('Black');
     const formA = active.filter(t => /yellow|orange|red|black/i.test(t.triage) || (t.rec && !/^(n\.?a\.?|-|no mitigation)/i.test(t.rec)));
@@ -7160,40 +7247,17 @@ function run(file) {
       }).filter(Boolean)
     ];
     const monthYear = new Date().toLocaleString('en',{month:'long',year:'numeric'});
-    const otherPhrase = !otherGroups.length ? ''
-      : otherGroups.length === 1 ? `, and ${otherGroups[0].n} for ${otherGroups[0].label}`
-      : `, and ${others.length} for other mitigation measures (${otherGroups.map(g => g.label).join('; ')})`;
     const section5Intro = section5IntroText(active.length, speciesLiveN, domSci, domRest, deadN);
-    const section6Intro = `A total of ${prune.length} trees were recommended for pruning, ${removal.length} number were recommended for tree removal, ${monitor.length} for keep monitoring, ${pest.length} for pest control${otherPhrase}. (See Table 1). The proposed mitigations for specific trees are summarised in the table (See Table 2). For details, please refer to Section 7 – Appendix D (Tree inventory).`;
+    const section6Intro = recBuckets.section6Intro;
     const triageRows = [
       {colour: 'Black', n: blk.length, nos: joinNos(blk)},
       {colour: 'Red', n: reds.length, nos: joinNos(reds)},
       {colour: 'Orange', n: o.length, nos: joinNos(o)},
       {colour: 'Yellow', n: y.length, nos: joinNos(y)}
     ];
-    const recSummary = [
-      {label: 'Pruning (unique, no duplicate tree no.)', n: pruneIds.length, nos: joinNos(pruneIds)},
-      {label: 'Tree removal', n: removalIds.length, nos: joinNos(removalIds)},
-      {label: 'Re-inspection', n: reinspect.length, nos: joinNos(reinspect)},
-      {label: 'Keep monitoring', n: monitorIds.length, nos: joinNos(monitorIds)},
-      {label: 'Pest control / mistletoe', n: pestIds.length, nos: joinNos(pestIds)},
-      ...otherGroups.map(g => ({label: g.label, n: g.n, nos: g.nos}))
-    ];
-    const recTable1 = [
-      {label: 'Tree pruning', n: prune.length},
-      {label: 'Tree removal', n: removal.length},
-      {label: 'Keep monitoring', n: monitor.length},
-      {label: 'Pest control / mistletoe', n: pest.length},
-      ...otherGroups.map(g => ({label: g.label, n: g.n}))
-    ];
-    const recDetails = [
-      {label: 'Tree pruning', nos: joinNos(pruneIds)},
-      {label: 'Tree removal', nos: joinNos(removalIds)},
-      {label: 'Re-inspection', nos: joinNos(reinspect)},
-      {label: 'Keep monitoring', nos: joinNos(monitorIds)},
-      {label: 'Pest control / mistletoe', nos: joinNos(pestIds)},
-      ...otherGroups.map(g => ({label: g.label, nos: g.nos}))
-    ];
+    const recSummary = recBuckets.recSummary;
+    const recTable1 = recBuckets.recTable1;
+    const recDetails = recBuckets.recDetails;
     const formAView = formARows(formA);
     const formBView = formBGroups(formB);
     const formZones = formZoneReports(formA, formB);
@@ -7310,28 +7374,14 @@ function run(file) {
       <p>${section6Intro}</p>
       <p>Summary of tree numbers by recommendation</p>
       <table><tr><th>Recommendation</th><th>No. of trees</th><th>Tree No.</th></tr>
-      <tr><td>Pruning (unique, no duplicate tree no.)</td><td>${pruneIds.length}</td><td>${ids(pruneIds)}</td></tr>
-      <tr><td>Tree removal</td><td>${removalIds.length}</td><td>${ids(removalIds)}</td></tr>
-      <tr><td>Re-inspection</td><td>${reinspect.length}</td><td>${ids(reinspect)}</td></tr>
-      <tr><td>Keep monitoring</td><td>${monitorIds.length}</td><td>${ids(monitorIds)}</td></tr>
-      <tr><td>Pest control / mistletoe</td><td>${pestIds.length}</td><td>${ids(pestIds)}</td></tr>
-      ${otherGroups.map(g => `<tr><td>${esc(g.label)}</td><td>${g.n}</td><td>${ids(g.trees)}</td></tr>`).join('')}
+      ${recSummary.map(g => `<tr><td>${esc(g.label)}</td><td>${g.n}</td><td>${esc(g.nos)}</td></tr>`).join('')}
       </table>
       <p>Table 1. The summary of tree amounts with proposed mitigation measures</p>
       <table><tr><th>Recommendations</th><th>No. of trees</th></tr>
-      <tr><td>Tree pruning</td><td>${prune.length}</td></tr>
-      <tr><td>Tree removal</td><td>${removal.length}</td></tr>
-      <tr><td>Keep monitoring</td><td>${monitor.length}</td></tr>
-      <tr><td>Pest control / mistletoe</td><td>${pest.length}</td></tr>
-      ${otherGroups.map(g => `<tr><td>${esc(g.label)}</td><td>${g.n}</td></tr>`).join('')}
+      ${recTable1.map(g => `<tr><td>${esc(g.label)}</td><td>${g.n}</td></tr>`).join('')}
       </table>
       <p>Table 2. Detailed mitigation measures</p>
-      <p>Tree pruning:<br>${ids(pruneIds)}</p>
-      <p>Tree removal:<br>${ids(removalIds)}</p>
-      <p>Re-inspection:<br>${ids(reinspect)}</p>
-      <p>Keep monitoring:<br>${ids(monitorIds)}</p>
-      <p>Pest control / mistletoe:<br>${ids(pestIds)}</p>
-      ${otherGroups.map(g => `<p>${esc(g.label)}:<br>${ids(g.trees)}</p>`).join('')}
+      ${recDetails.map(g => `<p>${esc(g.label)}:<br>${esc(g.nos)}</p>`).join('')}
       ${form1TablesHtml(formA, formB, formAView, formBView)}
       ${form1ZonesHtml(formZones)}
       <p class="note">2025 年 9 月官方 Form 1（只有 Form／List／Data，沒有 Sheet1／Sheet2）：請用匯出 Excel 的「Form 1 A 貼上」A1:Y 及「Form 1 B 貼上」A1:Z（全部 Zone 合共），對齊官方 Table A（A:Y，由 A42）及 Table B（A:Z，空白範本由 A51；若已為 A 新增列，B 會下移）。先用 Add Rows 加足夠列並清空 Table A 樣本，然後只點選一個儲存格再貼上，不要框選整個表格（否則會因欄數或列數不同而無法貼上）。受保護的官方 Form 無法一次貼上 A+B，因兩表之間 8 列是鎖定的；「Form 1 AB 貼上」只供核對版面。若有不同 Zone，請用各 Zone 貼上工作表，每個 Zone 貼到各自一份官方 Form 1。Tree No 在 D 欄。若合併儲存格貼上出錯，改為逐欄貼到錨點格。舊版有 Sheet1／Sheet2 的 Form 1，仍可複製同名工作表（合共資料，沒有分 Zone）。</p>

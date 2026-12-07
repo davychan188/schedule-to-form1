@@ -101,6 +101,7 @@ function loadApi() {
       numVal,
       recommendationHasTreeRemoval,
       recItemIsTreeRemoval,
+      buildRecommendationSummary,
       recommendationIsDefectivePartPruning,
       recItemIsDefectivePartPruning,
       splitFormABOfficial,
@@ -1023,6 +1024,67 @@ test('Official paste A is 25 cols A:Y, B is 26 cols A:Z, and AB layout matches t
   const z1AB = cellMap(sheets.find(s => s.name === 'Form 1 AB 貼上 Z1').xml);
   // Zone 1: T1,T2 in A; T3 in B → 2 + 8 + 1 = 11 rows
   assert(z1AB.D1 === 'T1' && z1AB.D2 === 'T2' && /Ficus microcarpa/.test(z1AB.C11 || '') && !z1AB.C12, JSON.stringify(z1AB));
+});
+
+
+test('Section 6 recommendation categories are additive; a tree can appear in more than one', () => {
+  const active = [
+    ficus('T069', { rec: 'Installation of supporting system' }),
+    ficus('T074', { rec: 'Installation of supporting system' }),
+    ficus('T079', { rec: 'Installation of supporting system' }),
+    ficus('T068', { rec: 'Form 2 assessment, Installation of supporting system,' }),
+    ficus('T025', { rec: 'Form 2 assessment, Crown cleaning,Crown reduction, Installation of supporting system' }),
+    ficus('T066', { rec: 'Crown reduction, Re-inspection after 6 months, Installation of supporting system' }),
+    ficus('T070', { rec: 'Crown cleaning, Installation of supporting system, Re-inspection after 6 months' }),
+    ficus('T071', { rec: 'Crown reduction, Installation of supporting system, Re-inspection after 6 months' }),
+    ficus('T077', { rec: 'Crown cleaning, Installation of supporting system, Re-inspection after 6 months' }),
+    ficus('T067', { rec: 'Re-inspection after 6 months, Installation of supporting system' }),
+    ficus('T075', { rec: 'Installation of supporting system, Re-inspection after 6 months' }),
+    ficus('T076', { rec: 'Pest control, Installation of supporting system' }),
+    ficus('T015', { rec: 'Crown cleaning' }),
+    ficus('T016', { rec: 'Re-inspection after 6 months' }),
+    ficus('T209', { rec: 'Re-inspection after 6 months' }),
+    ficus('T275', { rec: 'Pest control' }),
+    ficus('T001', { rec: 'N.A.' })
+  ];
+  const sum = api.buildRecommendationSummary(active);
+  const nos = (label) => {
+    const row = sum.recSummary.find(r => r.label === label);
+    assert(row, 'missing row ' + label);
+    return row.nos === '/' ? [] : row.nos.split(', ');
+  };
+  const install = nos('Installation of supporting system');
+  assert(install.length === 12, 'install ' + install.length + ' ' + install.join(','));
+  ['T025','T066','T067','T068','T069','T070','T071','T074','T075','T076','T077','T079'].forEach(n => {
+    assert(install.includes(n), 'install missing ' + n);
+  });
+  const prune = nos('Pruning (unique, no duplicate tree no.)');
+  assert(prune.includes('T025') && prune.includes('T015') && prune.includes('T066') && prune.includes('T070'), 'prune ' + prune.join(','));
+  assert(prune.includes('T076') === false, 'pest-only-install must not be prune');
+  const form2 = nos('Form 2 Assessment');
+  assert(form2.length === 2 && form2.includes('T025') && form2.includes('T068'), 'form2 ' + form2.join(','));
+  const pest = nos('Pest control / mistletoe');
+  assert(pest.includes('T076') && pest.includes('T275') && pest.length === 2, 'pest ' + pest.join(','));
+  const rein = nos('Re-inspection');
+  ['T016','T066','T067','T070','T071','T075','T077','T209'].forEach(n => assert(rein.includes(n), 'rein missing ' + n));
+  assert(rein.includes('T025') === false, 'T025 has no re-inspection');
+  // leftover exclusive otherGroups must not swallow Installation / Form 2
+  assert(sum.otherGroups.every(g => !/installation of support|form\s*2/i.test(g.label)), JSON.stringify(sum.otherGroups));
+  assert(sum.section6Intro.includes('12 for Installation of supporting system'), sum.section6Intro);
+  assert(sum.section6Intro.includes('A tree may be listed under more than one recommendation'), sum.section6Intro);
+  // Table 1 also lists Installation / Form 2 / Re-inspection as named rows
+  assert(sum.recTable1.some(r => r.label === 'Installation of supporting system' && r.n === 12));
+  assert(sum.recTable1.some(r => r.label === 'Form 2 Assessment' && r.n === 2));
+  assert(sum.recTable1.some(r => r.label === 'Re-inspection' && r.n === rein.length));
+  // Cabling / bracing counts as the same Installation category
+  const cabling = api.buildRecommendationSummary([ficus('T9', { rec: 'Cabling, bracing or propping' })]);
+  assert(cabling.installationIds[0] === 'T9');
+  // True leftover measure stays in other, and a multi-rec tree still also lands in named categories
+  const mixed = api.buildRecommendationSummary([
+    ficus('T8', { rec: 'Crown cleaning, Repair planter' })
+  ]);
+  assert(mixed.pruneIds.includes('T8'));
+  assert(mixed.otherGroups.some(g => g.label === 'Repair planter' && g.nos === 'T8'), JSON.stringify(mixed.otherGroups));
 });
 
 console.log('passed ' + passed + ' tests');
