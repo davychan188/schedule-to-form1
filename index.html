@@ -149,7 +149,9 @@ if (photoPathsInput) {
 const s = v => String(v ?? '').replace(/[\u00a0\u200b\u200c\u200d\ufeff\u3000]/g, ' ').replace(/\s+/g, ' ').trim();
 const esc = v => s(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const looks = v => {
-  const t = s(v).replace(/\s+/g,'');
+  let t = s(v).replace(/\s+/g,'');
+  // TPI marker on the schedule, e.g. T-1998(*). Keep the written number; only accept the row.
+  t = t.replace(/\(\*\)$/,'');
   if (!t || /^(nan|none|n\.?a\.?|-|item|sn|no|treeno|treenumber|treeid)$/i.test(t)) return false;
   if (/^\d{4}-\d{2}-\d{2}/.test(t)) return false;
   if (!/\d/.test(t) || t.length > 32) return false;
@@ -6274,6 +6276,12 @@ function classifyHkOrigin(sci, chi) {
 }
 function isNewfoundTree(t) {
   if (isTG(t.zone)) return false;
+  // No Tree Group column at all is not the same as a recorded N.A. group.
+  // Individual-tree schedules (e.g. "Initial Tree Survey for Individual Tree")
+  // would otherwise be worded as newly found, while Tree Group Summary uses classifyKind.
+  if (t && t.zoneColumn === false) {
+    return classifyKind(t) === 'NEW';
+  }
   if (isBlankGroup(t.zone)) return true;
   return classifyKind(t) === 'NEW' || classifySource(t) === 'NEW';
 }
@@ -6281,7 +6289,9 @@ function isTprpGroupTree(t) {
   return isTG(t.zone);
 }
 function isTprpIndividualTree(t) {
-  return !isTG(t.zone) && !isBlankGroup(t.zone) && classifyKind(t) === 'INDIVIDUAL';
+  if (isTG(t.zone)) return false;
+  if (t && t.zoneColumn === false) return classifyKind(t) === 'INDIVIDUAL';
+  return !isBlankGroup(t.zone) && classifyKind(t) === 'INDIVIDUAL';
 }
 function sourceCountPhrase(indN, grpN, newN) {
   const parts = [];
@@ -6436,12 +6446,17 @@ function qtyLabel(x) {
   return String(x.n);
 }
 function isNonSpeciesRow(x) {
-  return !!(x && (x.nonSpecies || isDeadSpecies(x.sci, x.chi)));
+  return !!(x && (x.nonSpecies || isDeadSpecies(x.sci, x.chi) || isDashSpeciesPlaceholder(x.sci, x.chi)));
+}
+function isDashSpeciesPlaceholder(sci, chi) {
+  const a = s(sci), b = s(chi);
+  return isBlankName(a) && isBlankName(b);
 }
 function countIdentifiedSpecies(list) {
   const seen = new Set();
   for (const t of list || []) {
     if (isDeadSpecies(t.sci, t.chi)) continue;
+    if (isDashSpeciesPlaceholder(t.sci, t.chi)) continue;
     seen.add(s(t.sci) + '|' + s(t.chi));
   }
   return seen.size;
@@ -6470,9 +6485,10 @@ function speciesBreakdown(list) {
     map[k].nos.push(t.no);
   }
   const rows = Object.values(map);
-  const live = rows.filter(x => !isDeadSpecies(x.sci, x.chi))
+  const isNon = x => isDeadSpecies(x.sci, x.chi) || isDashSpeciesPlaceholder(x.sci, x.chi);
+  const live = rows.filter(x => !isNon(x))
     .sort((a, b) => a.sci.toLowerCase().localeCompare(b.sci.toLowerCase()));
-  const dead = rows.filter(x => isDeadSpecies(x.sci, x.chi))
+  const dead = rows.filter(x => isNon(x))
     .sort((a, b) => a.sci.toLowerCase().localeCompare(b.sci.toLowerCase()) || a.chi.localeCompare(b.chi, 'zh'))
     .map(x => Object.assign({}, x, { nonSpecies: true }));
   return [...live, ...dead];
@@ -7065,16 +7081,73 @@ function detectProject(raw, hr) {
   return best;
 }
 
+function headerCellText(cell) {
+  return s(cell).toLowerCase().replace(/\n/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function isShortHeaderCell(cell) {
+  const t = headerCellText(cell);
+  if (!t || t.length > 42) return false;
+  // QA prose mentions "Tree No." inside a sentence; column titles do not use 、 or 。
+  if (/[、。]/.test(t)) return false;
+  return true;
+}
+function isTreeNoHeaderCell(cell) {
+  if (!isShortHeaderCell(cell)) return false;
+  const t = headerCellText(cell);
+  return /\btree\s*(no\.?|id|number)\b/.test(t) || /樹木編號|樹編號/.test(t);
+}
+function isSpeciesSideHeaderCell(cell) {
+  if (!isShortHeaderCell(cell)) return false;
+  const t = headerCellText(cell);
+  return /\bscientific\b|\bspecies\b|\bdbh\b|\bzone\b|樹種/.test(t);
+}
+function rowHasTreeNoHeader(row) {
+  return (row || []).some(isTreeNoHeaderCell);
+}
+function rowHasSpeciesSideHeader(row) {
+  return (row || []).some(isSpeciesSideHeaderCell);
+}
 function findHeader(raw) {
   for (let i = 0; i < Math.min(raw.length, 25); i++) {
-    const j = raw[i].map(x => String(x).toLowerCase().replace(/\n/g,' ')).join(' ');
-    const first = s(raw[i][0]).toLowerCase();
-    const hasId = j.includes('tree no') || j.includes('tree id') || j.includes('tree number') || j.includes('樹木編號') || j.includes('樹編號');
-    const hasSp = j.includes('scientific') || j.includes('species') || j.includes('樹種') || j.includes('dbh') || j.includes('zone');
-    if (hasId && hasSp && !j.includes('removed trees')) return i;
-    if (first === 'trmz' && j.includes('zone') && hasId) return i;
+    const row = raw[i] || [];
+    const next = raw[i + 1] || [];
+    const prev = i > 0 ? (raw[i - 1] || []) : [];
+    // The returned row must itself carry the Tree No. column title.
+    // A title line above the header ("Tree Assessment Schedule") must not match
+    // just because the next row is the real header.
+    const hasId = rowHasTreeNoHeader(row);
+    const hasSp = rowHasSpeciesSideHeader(row) || rowHasSpeciesSideHeader(next) || rowHasSpeciesSideHeader(prev);
+    const joined = row.map(x => headerCellText(x)).join(' ');
+    if (hasId && hasSp && !joined.includes('removed trees')) return i;
+    const first = s(row[0]).toLowerCase();
+    if (first === 'trmz' && joined.includes('zone') && (hasId || joined.includes('tree no'))) return i;
   }
   return -1;
+}
+function isQaLikeSheetName(name) {
+  return /\bqa\b|quality\s*check|summary|details?/i.test(String(name || ''));
+}
+function selectScheduleSheet(wb) {
+  const candidates = [];
+  (wb.SheetNames || []).forEach(name => {
+    const raw = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: '' });
+    const hr = findHeader(raw);
+    if (hr < 0) return;
+    candidates.push({
+      name,
+      raw,
+      hr,
+      qaLike: isQaLikeSheetName(name)
+    });
+  });
+  // Keep workbook order (previous behaviour) but do not let a QA / summary
+  // sheet win when a real schedule sheet also has a column header.
+  const preferred = candidates.filter(c => !c.qaLike);
+  const pool = preferred.length ? preferred : candidates;
+  if (pool.length) return pool[0];
+  const name = (wb.SheetNames || [])[0];
+  const raw = name ? XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: '' }) : [];
+  return { name: name || '', raw, hr: 0, trees: 0 };
 }
 
 function run(file) {
@@ -7082,16 +7155,10 @@ function run(file) {
   const reader = new FileReader();
   reader.onload = e => {
     const wb = XLSX.read(e.target.result, { type: 'array' });
-    let raw = null, hr = 0, usedSheet = wb.SheetNames[0];
-    for (const name of wb.SheetNames) {
-      const tmp = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: '' });
-      const found = findHeader(tmp);
-      if (found >= 0) { raw = tmp; hr = found; usedSheet = name; break; }
-    }
-    if (!raw) {
-      raw = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
-      hr = 0;
-    }
+    const picked = selectScheduleSheet(wb);
+    const raw = picked.raw;
+    const hr = picked.hr;
+    const usedSheet = picked.name;
     const hPrev = hr > 0 ? raw[hr-1].map(x => s(x).toLowerCase().replace(/\n/g,' ')) : [];
     const h1 = raw[hr].map(x => s(x).toLowerCase().replace(/\n/g,' '));
     const h2 = raw[hr+1] ? raw[hr+1].map(x => s(x).toLowerCase().replace(/\n/g,' ')) : [];
@@ -7157,7 +7224,8 @@ function run(file) {
       chi = labeled.chi;
       trees.push({ no, sci, chi, dbh: s(r[c.dbh]), ht: s(r[c.ht]), spread: s(r[c.sp]),
         health: s(r[c.health]), struct: s(r[c.struct]), triage: s(r[c.triage]),
-        remarks, rec, zone: s(r[c.zone]), source: s(r[c.source]),
+        remarks, rec, zone: c.zone >= 0 ? s(r[c.zone]) : '', source: s(r[c.source]),
+        zoneColumn: c.zone >= 0,
         complete: c.complete >= 0 ? r[c.complete] : '', status: c.status >= 0 ? s(r[c.status]) : '',
         tmcp: c.tmcp >= 0 && c.tmcp !== c.no ? s(r[c.tmcp]) : '',
         x: c.x >= 0 ? r[c.x] : '', y: c.y >= 0 ? r[c.y] : '' });
