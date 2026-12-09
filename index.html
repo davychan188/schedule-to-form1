@@ -79,6 +79,102 @@
   .photo-paths textarea { width: 100%; min-height: 110px; box-sizing: border-box; font-family: Consolas, "Courier New", monospace; font-size: 12px; padding: 8px; border: 1px solid #1F4E79; border-radius: 8px; resize: vertical; }
   .photo-paths textarea.over { background: #e3eef8; }
   @media print { #drop, .opts, .note, .noprint, .warn, .photo-paths, #photoPathsBox, #photoRemarksOut, #photoSpellingOut, #similarDefectOut { display: none; } }
+
+  .remarks-filter-wrap { position: relative; }
+  th.remarks-filter-th { position: relative; }
+  .remarks-filter-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    margin-left: 8px;
+    padding: 8px 12px;
+    border: 1px solid #fff;
+    border-radius: 8px;
+    background: #fff;
+    color: #1F4E79;
+    font-family: Arial, sans-serif;
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+    vertical-align: middle;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .remarks-filter-btn[aria-expanded="true"],
+  .remarks-filter-btn.is-filtered {
+    background: #ffe08a;
+    border-color: #8a4b00;
+    color: #5c3a00;
+  }
+  .remarks-filter-panel {
+    position: absolute;
+    z-index: 20;
+    left: 0;
+    top: 100%;
+    width: min(420px, calc(100vw - 32px));
+    max-width: 100%;
+    box-sizing: border-box;
+    background: #fff;
+    color: #222;
+    border: 2px solid #1F4E79;
+    border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.18);
+    padding: 10px;
+    font-family: Arial, sans-serif;
+  }
+  .remarks-filter-panel[hidden] { display: none; }
+  .remarks-filter-panel input[type="search"] {
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 44px;
+    font-size: 16px;
+    padding: 8px 10px;
+    border: 1px solid #1F4E79;
+    border-radius: 8px;
+  }
+  .remarks-filter-actions {
+    display: flex;
+    gap: 8px;
+    margin: 8px 0;
+  }
+  .remarks-filter-actions button {
+    flex: 1;
+    min-height: 44px;
+    font-size: 16px;
+    font-weight: 600;
+    border-radius: 8px;
+    border: 1px solid #1F4E79;
+    background: #f4f8fb;
+    color: #1F4E79;
+    cursor: pointer;
+  }
+  .remarks-filter-list {
+    max-height: min(52vh, 420px);
+    overflow: auto;
+    border: 1px solid #c5d4e3;
+    border-radius: 8px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .remarks-filter-list label {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 48px;
+    padding: 8px 12px;
+    border-bottom: 1px solid #e6eef5;
+    font-size: 16px;
+    line-height: 1.3;
+    cursor: pointer;
+  }
+  .remarks-filter-list label:last-child { border-bottom: 0; }
+  .remarks-filter-list input[type="checkbox"] {
+    width: 26px;
+    height: 26px;
+    flex-shrink: 0;
+    accent-color: #1F4E79;
+  }
+  .remarks-filter-status { margin: 6px 0 0; font-size: 14px; }
 </style>
 </head>
 <body>
@@ -4310,6 +4406,161 @@ function photoRemarksTitle(rows) {
   const nonstandard = (rows || []).filter(r => r.type !== 'exact').length;
   return '全部相片 Remarks（' + n + ' 項用字' + (nonstandard ? '，其中 ' + nonstandard + ' 項不是標準 description' : '') + '）';
 }
+
+const remarksFilterMemory = { schedule: { selected: null, query: '' }, photo: { selected: null, query: '' } };
+function remarksFilterState(key) {
+  if (!remarksFilterMemory[key]) remarksFilterMemory[key] = { selected: null, query: '' };
+  return remarksFilterMemory[key];
+}
+function remarkFilterMatchesQuery(item, query) {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return true;
+  return String(item || '').toLowerCase().includes(q);
+}
+function remarkItemSelected(selected, item) {
+  if (selected == null) return true;
+  return selected.has(item);
+}
+function filterRemarkRowsBySelection(rows, selected) {
+  return (rows || []).filter(r => remarkItemSelected(selected, r.item));
+}
+function remarksFilterControlHtml(key, rows) {
+  const state = remarksFilterState(key);
+  const items = (rows || []).map(r => r.item);
+  const checks = items.map(item => {
+    const checked = remarkItemSelected(state.selected, item) ? ' checked' : '';
+    const hidden = remarkFilterMatchesQuery(item, state.query) ? '' : ' hidden';
+    return `<label${hidden}><input type="checkbox" data-remarks-check="${esc(key)}" value="${esc(item)}"${checked}> <span>${esc(item)}</span></label>`;
+  }).join('');
+  const filtered = state.selected != null;
+  return `<button type="button" class="remarks-filter-btn${filtered ? ' is-filtered' : ''}" data-remarks-toggle="${esc(key)}" aria-expanded="false" aria-label="篩選 Remarks 用字">篩選 ▾</button>
+    <div class="remarks-filter-panel" data-remarks-panel="${esc(key)}" hidden>
+      <input type="search" data-remarks-search="${esc(key)}" placeholder="搜尋用字" value="${esc(state.query)}" autocomplete="off">
+      <div class="remarks-filter-actions">
+        <button type="button" data-remarks-all="${esc(key)}">全選</button>
+        <button type="button" data-remarks-clear="${esc(key)}">清除</button>
+        <button type="button" data-remarks-close="${esc(key)}">關閉</button>
+      </div>
+      <div class="remarks-filter-list">${checks}</div>
+    </div>`;
+}
+function remarksFilterStatusHtml(key) {
+  return `<p class="remarks-filter-status" data-remarks-status="${esc(key)}"></p>`;
+}
+function syncRemarksFilterUi(key) {
+  const state = remarksFilterState(key);
+  const table = document.querySelector(`table[data-remarks-table="${key}"]`);
+  if (!table || !table.querySelectorAll || !table.getAttribute || table.getAttribute('data-remarks-table') !== key) return;
+  const rows = [...table.querySelectorAll('tr[data-remark-item]')];
+  let shown = 0;
+  rows.forEach(tr => {
+    const item = tr.getAttribute('data-remark-item') || '';
+    const show = remarkItemSelected(state.selected, item);
+    tr.hidden = !show;
+    if (show) shown++;
+  });
+  const status = document.querySelector(`[data-remarks-status="${key}"]`);
+  if (status && status.getAttribute && status.getAttribute('data-remarks-status') === key) {
+    status.textContent = state.selected == null ? '' : `已篩選：顯示 ${shown} / ${rows.length} 項用字`;
+  }
+  const btn = document.querySelector(`[data-remarks-toggle="${key}"]`);
+  if (btn && btn.classList && typeof btn.classList.toggle === 'function' && btn.getAttribute && btn.getAttribute('data-remarks-toggle') === key) {
+    btn.classList.toggle('is-filtered', state.selected != null);
+  }
+  const panel = document.querySelector(`[data-remarks-panel="${key}"]`);
+  if (!panel || !panel.querySelectorAll || !panel.getAttribute || panel.getAttribute('data-remarks-panel') !== key) return;
+  panel.querySelectorAll('label').forEach(label => {
+    const input = label.querySelector('input[type="checkbox"]');
+    if (!input) return;
+    const item = input.value;
+    input.checked = remarkItemSelected(state.selected, item);
+    label.hidden = !remarkFilterMatchesQuery(item, state.query);
+  });
+}
+function setRemarksSelectionFromChecks(key) {
+  const panel = document.querySelector(`[data-remarks-panel="${key}"]`);
+  if (!panel) return;
+  const inputs = [...panel.querySelectorAll('input[type="checkbox"]')];
+  const selected = new Set(inputs.filter(i => i.checked).map(i => i.value));
+  const state = remarksFilterState(key);
+  state.selected = selected.size === inputs.length ? null : selected;
+  syncRemarksFilterUi(key);
+}
+function visibleRemarkChecks(key) {
+  const panel = document.querySelector(`[data-remarks-panel="${key}"]`);
+  if (!panel) return [];
+  return [...panel.querySelectorAll('label')].filter(l => !l.hidden).map(l => l.querySelector('input[type="checkbox"]')).filter(Boolean);
+}
+function selectVisibleRemarks(key, checked) {
+  const state = remarksFilterState(key);
+  const panel = document.querySelector(`[data-remarks-panel="${key}"]`);
+  if (!panel) return;
+  const allInputs = [...panel.querySelectorAll('input[type="checkbox"]')];
+  const current = state.selected == null ? new Set(allInputs.map(i => i.value)) : new Set(state.selected);
+  visibleRemarkChecks(key).forEach(input => {
+    if (checked) current.add(input.value);
+    else current.delete(input.value);
+  });
+  state.selected = current.size === allInputs.length ? null : current;
+  syncRemarksFilterUi(key);
+}
+function bindRemarksFilters() {
+  if (bindRemarksFilters.bound) return;
+  if (!document || typeof document.addEventListener !== 'function') return;
+  bindRemarksFilters.bound = true;
+  document.addEventListener('click', ev => {
+    const t = ev.target;
+    if (!t || !t.closest) return;
+    const toggle = t.closest('[data-remarks-toggle]');
+    if (toggle) {
+      const key = toggle.getAttribute('data-remarks-toggle');
+      const panel = document.querySelector(`[data-remarks-panel="${key}"]`);
+      if (!panel) return;
+      const open = panel.hidden;
+      document.querySelectorAll('.remarks-filter-panel').forEach(p => { p.hidden = true; });
+      document.querySelectorAll('[data-remarks-toggle]').forEach(b => b.setAttribute('aria-expanded', 'false'));
+      panel.hidden = !open;
+      toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (open) {
+        const search = panel.querySelector('input[type="search"]');
+        if (search) search.focus();
+      }
+      return;
+    }
+    const allBtn = t.closest('[data-remarks-all]');
+    if (allBtn) { selectVisibleRemarks(allBtn.getAttribute('data-remarks-all'), true); return; }
+    const clearBtn = t.closest('[data-remarks-clear]');
+    if (clearBtn) { selectVisibleRemarks(clearBtn.getAttribute('data-remarks-clear'), false); return; }
+    const closeBtn = t.closest('[data-remarks-close]');
+    if (closeBtn) {
+      const key = closeBtn.getAttribute('data-remarks-close');
+      const panel = document.querySelector(`[data-remarks-panel="${key}"]`);
+      if (panel) panel.hidden = true;
+      const btn = document.querySelector(`[data-remarks-toggle="${key}"]`);
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+      return;
+    }
+    if (!t.closest('.remarks-filter-panel') && !t.closest('[data-remarks-toggle]')) {
+      document.querySelectorAll('.remarks-filter-panel').forEach(p => { p.hidden = true; });
+      document.querySelectorAll('[data-remarks-toggle]').forEach(b => b.setAttribute('aria-expanded', 'false'));
+    }
+  });
+  document.addEventListener('change', ev => {
+    const t = ev.target;
+    if (t && t.matches && t.matches('input[type="checkbox"][data-remarks-check]')) {
+      setRemarksSelectionFromChecks(t.getAttribute('data-remarks-check'));
+    }
+  });
+  document.addEventListener('input', ev => {
+    const t = ev.target;
+    if (t && t.matches && t.matches('input[type="search"][data-remarks-search]')) {
+      const key = t.getAttribute('data-remarks-search');
+      remarksFilterState(key).query = t.value;
+      syncRemarksFilterUi(key);
+    }
+  });
+}
+
 function photoRemarksHtml(analysis) {
   const a = analysis || analyzePhotoPaths(getPhotoPathsText());
   const hasContent = a.rows.length || a.unparsed.length || a.photoCount;
@@ -4327,9 +4578,14 @@ function photoRemarksHtml(analysis) {
   const exportBtn = lastReportData ? '' : `<p><button type="button" id="btnPhotoExcel">匯出相片 Remarks Excel</button></p>`;
   return `<div class="warn noprint" id="photoRemarksBox">
       <h3>${esc(photoRemarksTitle(a.rows))}</h3>
-      <table><tr><th>Remarks 用字</th><th>棵數</th><th>張數</th><th>Tree No.</th></tr>
-      ${a.rows.map(r => `<tr><td>${esc(r.item)}</td><td>${r.nos.length}</td><td>${r.photos}</td><td>${ids(r.nos)}</td></tr>`).join('')}
+      <div class="remarks-filter-wrap">
+      <table data-remarks-table="photo"><thead><tr><th class="remarks-filter-th">Remarks 用字 ${remarksFilterControlHtml('photo', a.rows)}</th><th>棵數</th><th>張數</th><th>Tree No.</th></tr></thead>
+      <tbody>
+      ${a.rows.map(r => `<tr data-remark-item="${esc(r.item)}"><td>${esc(r.item)}</td><td>${r.nos.length}</td><td>${r.photos}</td><td>${ids(r.nos)}</td></tr>`).join('')}
+      </tbody>
       </table>
+      </div>
+      ${remarksFilterStatusHtml('photo')}
       <p>已由相片檔名列出 Remarks 用字（略過 Tag、Whole view、Trunk base、Crown；N.A. 除外）；符合標準的項目一併列出。按英文 A–Z 排序。不需先上傳 Excel。</p>
       ${unparsedNote}
       ${exportBtn}
@@ -4340,6 +4596,8 @@ function renderPhotoRemarks() {
   if (!host) return;
   const analysis = analyzePhotoPaths(getPhotoPathsText());
   host.innerHTML = photoRemarksHtml(analysis);
+  bindRemarksFilters();
+  syncRemarksFilterUi('photo');
   const btn = document.getElementById('btnPhotoExcel');
   if (btn) btn.onclick = () => exportPhotoRemarksExcel(analysis);
   renderSimilarDefectWarnings(analysis);
@@ -7385,9 +7643,14 @@ function run(file) {
     const remarkWarn = remarkMismatches.length ? `
       <div class="warn noprint">
         <h3>全部 Remarks（${remarkMismatches.length} 項用字${remarkNonstandard ? '，其中 ' + remarkNonstandard + ' 項不是標準 description' : ''}）</h3>
-        <table><tr><th>Remarks 用字</th><th>棵數</th><th>Tree No.</th></tr>
-        ${remarkMismatches.map(r => `<tr><td>${esc(r.item)}</td><td>${r.nos.length}</td><td>${ids(r.nos)}</td></tr>`).join('')}
+        <div class="remarks-filter-wrap">
+        <table data-remarks-table="schedule"><thead><tr><th class="remarks-filter-th">Remarks 用字 ${remarksFilterControlHtml('schedule', remarkMismatches)}</th><th>棵數</th><th>Tree No.</th></tr></thead>
+        <tbody>
+        ${remarkMismatches.map(r => `<tr data-remark-item="${esc(r.item)}"><td>${esc(r.item)}</td><td>${r.nos.length}</td><td>${ids(r.nos)}</td></tr>`).join('')}
+        </tbody>
         </table>
+        </div>
+        ${remarksFilterStatusHtml('schedule')}
         <p>已列出 Schedule 內所有 Remarks 用字（N.A. 除外）；符合標準的項目一併列出。</p>
       </div>` : '';
     const officialWarn = officialChecks.length ? `
@@ -7467,6 +7730,9 @@ function run(file) {
     if (btnWord) btnWord.onclick = () => exportWord(reportData);
     if (btnExcel) btnExcel.onclick = () => exportExcel(reportData);
     renderPhotoRemarks();
+    bindRemarksFilters();
+    syncRemarksFilterUi('schedule');
+    syncRemarksFilterUi('photo');
   };
   reader.readAsArrayBuffer(file);
 }
