@@ -1087,4 +1087,54 @@ test('Section 6 recommendation categories are additive; a tree can appear in mor
   assert(mixed.otherGroups.some(g => g.label === 'Repair planter' && g.nos === 'T8'), JSON.stringify(mixed.otherGroups));
 });
 
+test('Section 6 counts regular crown size control and defective branch/trunk removal as pruning', () => {
+  const crown = [
+    'regular crown size control',
+    'Regular crown size control',
+    'Regular Crown Size Control.',
+    'regular  crown  size control',
+    'crown size control',
+    'Crown size control'
+  ];
+  crown.forEach((rec, i) => {
+    const sum = api.buildRecommendationSummary([ficus('C' + i, { rec })]);
+    assert(sum.pruneIds.length === 1, rec + ' should be pruning: ' + JSON.stringify(sum.pruneIds));
+    assert(sum.otherGroups.length === 0, rec + ' should not stay Other: ' + JSON.stringify(sum.otherGroups));
+    assert(sum.recTable1.some(r => r.label === 'Tree pruning' && r.n === 1), rec);
+  });
+  const defective = [
+    'remove/removal of defective branch/trunk',
+    'Removal/remove of defective branch/trunk',
+    'Removal of defective branch',
+    'remove of defective trunk',
+    'Removal of dead branch',
+    'remove/removal of defective branches/trunks'
+  ];
+  defective.forEach((rec, i) => {
+    const sum = api.buildRecommendationSummary([ficus('D' + i, { rec })]);
+    assert(sum.pruneIds.length === 1, rec + ' should be pruning: ' + JSON.stringify(sum.pruneIds));
+    assert(sum.removalIds.length === 0, rec + ' is not tree removal');
+    assert(sum.otherGroups.length === 0, rec + ' should not stay Other: ' + JSON.stringify(sum.otherGroups));
+  });
+  ['Removal', 'Tree removal', 'fell'].forEach((rec, i) => {
+    const sum = api.buildRecommendationSummary([ficus('R' + i, { rec })]);
+    assert(sum.pruneIds.length === 0 && sum.removalIds.length === 1, rec + ' stays tree removal');
+  });
+  const small = api.buildRecommendationSummary([ficus('S1', { rec: 'Small crown size' })]);
+  assert(small.pruneIds.length === 0, 'Small crown size is not crown size control');
+  // Additive: a crown-size-control tree also stays in its other matching category,
+  // and the crown-size-control item is no longer listed as a leftover Other measure.
+  const both = api.buildRecommendationSummary([
+    ficus('A', { rec: 'Regular crown size control, Re-inspection after 6 months' }),
+    ficus('B', { rec: 'remove/removal of defective branch/trunk, Installation of supporting system' }),
+    ficus('E', { rec: 'Regular crown size control, Removal' })
+  ]);
+  assert(both.pruneIds.join(',') === 'A,B,E', 'prune ' + both.pruneIds.join(','));
+  assert(both.reinspectIds.includes('A'), 'A re-inspection');
+  assert(both.installationIds.includes('B'), 'B installation');
+  assert(both.removalIds.join(',') === 'E', 'E removal ' + both.removalIds.join(','));
+  assert(both.otherGroups.length === 0, JSON.stringify(both.otherGroups));
+  assert(both.section6Intro.includes('3 trees were recommended for pruning'), both.section6Intro);
+});
+
 console.log('passed ' + passed + ' tests');

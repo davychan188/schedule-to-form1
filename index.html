@@ -5720,7 +5720,8 @@ function recommendationHasTreeRemoval(raw) {
 // Section 6 / recommendation tables: a tree may belong to every matching
 // category at once (additive). "Other" is leftover measures that are not one
 // of the named categories — not trees left after exclusive assignment.
-const REC_SECTION6_PRUNE_RE = /crown cleaning|crown reduction|crown raising|crown thinning|pruning|selective|defective (?:branch|trunk)|dead (?:trunk|branch)|co-dominant|epicormic/i;
+// "(Regular) crown size control" is pruning work (t73u).
+const REC_SECTION6_PRUNE_RE = /crown cleaning|crown reduction|crown raising|crown thinning|crown\s*size\s*control|pruning|selective|defective (?:branch|trunk)|dead (?:trunk|branch)|co-dominant|epicormic/i;
 const REC_SECTION6_MONITOR_RE = /keep\s*monitoring|\bmonitoring\b/i;
 const REC_SECTION6_PEST_RE = /pest\s*control|mistletoe/i;
 const REC_SECTION6_REINSPECT_RE = /re-?inspection/i;
