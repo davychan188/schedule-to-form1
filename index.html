@@ -5757,7 +5757,10 @@ function recommendationHasTreeRemoval(raw) {
 // category at once (additive). "Other" is leftover measures that are not one
 // of the named categories — not trees left after exclusive assignment.
 // "(Regular) crown size control" is pruning work (t73u).
-const REC_SECTION6_PRUNE_RE = /crown cleaning|crown reduction|crown raising|crown thinning|crown\s*size\s*control|pruning|selective|defective (?:branch|trunk)|dead (?:trunk|branch)|co-dominant|epicormic/i;
+const REC_SECTION6_PRUNE_RE = /crown cleaning|crown reduction|crown raising|crown thinning|crown\s*size\s*control|pruning|selective|defective (?:branch|trunk)|dead (?:trunk|branch)|co-dominant|epicormic|broken\s+branch/i;
+// Recommendation items naming a broken branch ("Remove broken branch",
+// "Removal of broken branch", or just "broken branch") are pruning work (t77u).
+// Recommendations only: a Remarks defect such as "Broken branch" is not read here.
 const REC_SECTION6_MONITOR_RE = /keep\s*monitoring|\bmonitoring\b/i;
 const REC_SECTION6_PEST_RE = /pest\s*control|mistletoe/i;
 const REC_SECTION6_REINSPECT_RE = /re-?inspection/i;
@@ -5918,6 +5921,11 @@ function reportActiveTrees(rep) {
 // or dead branch/trunk" is pruning work (already in the Tree pruning count),
 // so it maps to official List!X Structural Pruning 結構修剪  (trailing space).
 const DEFECTIVE_PART_PRUNING_RE = /remov(?:e|al)\s+of\s+(?:an?\s+|the\s+)?(?:defective|dead)\s+(?:branch|trunk)(?:es|s)?/i;
+// Broken-branch recommendation item, with an optional remove/removal (of) prefix.
+const BROKEN_BRANCH_ITEM_RE = /^(?:remov(?:e|al)\s+(?:of\s+)?)?(?:the\s+|an?\s+)?broken\s+branch(?:es)?$/i;
+function recItemIsBrokenBranchPruning(item) {
+  return BROKEN_BRANCH_ITEM_RE.test(normalizeRecItem(item));
+}
 function recItemIsDefectivePartPruning(item) {
   return DEFECTIVE_PART_PRUNING_RE.test(normalizeRecItem(item));
 }
@@ -5932,7 +5940,8 @@ function remedialEnglish(raw) {
   if (/crown\s*thinn|樹冠疏理|樹冠疎理/.test(k)) return 'Crown thinning';
   if (/crown\s*reduc|縮減樹冠/.test(k)) return 'Crown reduction';
   if (/crown\s*rais|樹冠提升/.test(k)) return 'Crown raising';
-  if (/structural\s*prun|結構修剪/.test(k) || recommendationIsDefectivePartPruning(t)) return 'Structural Pruning';
+  if (/structural\s*prun|結構修剪/.test(k) || recommendationIsDefectivePartPruning(t)
+      || recItems(t).some(recItemIsBrokenBranchPruning)) return 'Structural Pruning';
   if (/cabl|brac|propp|纜索|纛索|拉纜|拉纛|支柱/.test(k)) return 'Cabling, bracing or propping';
   if (/pest|disease|mistletoe|病蟲害/.test(k)) return 'Pest/ disease control';
   if (/form\s*2|表格\s*2/.test(k)) return 'Form 2 Assessment';
@@ -6078,8 +6087,22 @@ const REMEDIAL_OFFICIAL = [
   { key: 'Removal', label: 'Removal 移除', re: /(?:tree\s+)?(?:removal|remove|fell(?:ed|ing)?)(?:\s+trees?)?|(?:移除|砍伐)(?:樹木|樹)?|伐樹/i },
   { key: 'Form 2 Assessment', label: 'Form 2 Assessment 表格2評估', re: /form\s*2(?:\s*assessment)?|表格\s*2(?:\s*評估)?/i }
 ];
+// Form 1 label input: broken-branch recommendation items become the official
+// Structural Pruning wording, unless the same recommendation already names
+// another official pruning item (e.g. Crown reduction); then the broken-branch
+// item is dropped so that existing official pruning label is kept instead of
+// "Others". Only the label is affected; the written recommendation is unchanged.
+const OTHER_OFFICIAL_PRUNING_RE = /crown\s*clean|crown\s*thinn|crown\s*reduc|crown\s*rais|structural\s*prun|結構修剪|清理樹冠|樹冠疏理|樹冠疎理|縮減樹冠|樹冠提升|remov(?:e|al)\s+of\s+(?:an?\s+|the\s+)?(?:defective|dead)\s+(?:branch|trunk)/i;
+function remedialLabelSource(raw) {
+  const t = s(raw);
+  const items = recItems(t);
+  if (!items.some(recItemIsBrokenBranchPruning)) return t;
+  const rest = items.filter(it => !recItemIsBrokenBranchPruning(it));
+  if (OTHER_OFFICIAL_PRUNING_RE.test(rest.join(', '))) return rest.join(', ');
+  return items.map(it => recItemIsBrokenBranchPruning(it) ? 'Structural Pruning' : it).join(', ');
+}
 function remedialOfficialParts(raw) {
-  let leftover = s(raw).replace(/\s+/g, ' ').trim();
+  let leftover = remedialLabelSource(raw).replace(/\s+/g, ' ').trim();
   const hits = [];
   let changed = true;
   while (changed && leftover) {
