@@ -206,6 +206,7 @@
     <label><input type="radio" name="form1a" value="current" checked> 現時分法（畫面／Word：TRIAGE 或有建議；Excel：只有 Tree removal）</label>
     <label><input type="radio" name="form1a" value="dead"> Form 1 A 只有死樹</label>
     <label><input type="radio" name="form1a" value="triage"> Form 1 A：所有 TRIAGE 及有 recommendation 的樹</label>
+    <label><input type="radio" name="form1a" value="rec"> Form 1 A：所有有 recommendations 的樹</label>
   </div>
 </div>
 <p class="note">檔案只在你的瀏覽器處理，不會上載到伺服器。Remarks 會對照內建缺陷表；學名及中文名會對照發展局 203 種市區常見樹木清單，並提示大小寫及寫法差異（不會自動改名）。亦會檢查品種是否列於第96章《林務規例》（第96A章）或第586章保護名單。匯出 Excel 包含畫面各表及核對提示。Private 模式另有全部 Zone 合共的「Form 1 A 貼上」（A1:Y）、「Form 1 B 貼上」（A1:Z），以及各 Zone 的「Form 1 A 貼上 Z1」等，欄位對齊 2025 年 9 月官方 Form 1 的 TableTree（A:Y）及 TableOtherTrees（A:Z）。請點選單一儲存格 A42／Table B 首列再貼上，不要框選整個表格。受保護的官方 Form 無法一次貼上 A+B（中間 8 列是鎖定的）；「Form 1 AB 貼上」只供核對版面。每個 Zone 貼到各自一份官方 Form 1 工作簿。舊版仍有 Sheet1／Sheet2 的合共 Form 1，可繼續由 A1 複製到同名工作表。</p>
@@ -5852,9 +5853,14 @@ function buildRecommendationSummary(active) {
     recSummary, recTable1, recDetails, section6Intro
   };
 }
+// A real recommendation: the Recommendation cell is non-blank and is not a
+// placeholder such as N.A. / NA / - / "no mitigation". Remarks are never read.
+function hasRealRecommendation(t) {
+  return !!(t && t.rec && !/^(n\.?a\.?|-|no mitigation)/i.test(t.rec));
+}
 // Official on-screen / Word split: triage colour or a real recommendation.
 function splitFormABOfficial(list) {
-  const formA = (list || []).filter(t => /yellow|orange|red|black/i.test(t.triage) || (t.rec && !/^(n\.?a\.?|-|no mitigation)/i.test(t.rec)));
+  const formA = (list || []).filter(t => /yellow|orange|red|black/i.test(t.triage) || hasRealRecommendation(t));
   const formB = (list || []).filter(t => !formA.includes(t));
   return { formA, formB };
 }
@@ -5881,8 +5887,11 @@ function form1Pack(formA, formB) {
 //   'dead'   = Part A only dead trees (isDeadTreeForTriage), everywhere.
 //   'triage' = Part A every TRIAGE Yellow/Orange/Red/Black or real recommendation
 //              tree (splitFormABOfficial), everywhere.
+//   'rec'    = Part A every tree with a real recommendation (hasRealRecommendation),
+//              regardless of TRIAGE; a TRIAGE tree without a recommendation stays in B.
+//              Applies everywhere.
 // Construction ignores the choice.
-const FORM1A_CHOICES = ['current', 'dead', 'triage'];
+const FORM1A_CHOICES = ['current', 'dead', 'triage', 'rec'];
 function normalizeForm1AChoice(v) {
   return FORM1A_CHOICES.includes(v) ? v : 'current';
 }
@@ -5899,15 +5908,22 @@ function splitFormABDeadOnly(list) {
   const formB = (list || []).filter(t => !formA.includes(t));
   return { formA, formB };
 }
+function splitFormABRecommendationOnly(list) {
+  const formA = (list || []).filter(t => hasRealRecommendation(t));
+  const formB = (list || []).filter(t => !formA.includes(t));
+  return { formA, formB };
+}
 function splitFormABForScreen(list, mode, choice) {
   const c = mode === 'private' ? normalizeForm1AChoice(choice) : 'current';
   if (c === 'dead') return splitFormABDeadOnly(list);
+  if (c === 'rec') return splitFormABRecommendationOnly(list);
   return splitFormABOfficial(list);
 }
 function splitFormABForExcel(list, choice) {
   const c = normalizeForm1AChoice(choice);
   if (c === 'dead') return splitFormABDeadOnly(list);
   if (c === 'triage') return splitFormABOfficial(list);
+  if (c === 'rec') return splitFormABRecommendationOnly(list);
   return splitFormABByTreeRemoval(list);
 }
 function excelForm1FromActive(list, choice) {
@@ -6342,6 +6358,7 @@ function officialPasteNoteRows(rep) {
   const choice = normalizeForm1AChoice(rep && rep.form1AChoice);
   const aDesc = choice === 'dead' ? '只含死樹'
     : choice === 'triage' ? '含 TRIAGE 為 Yellow／Orange／Red／Black 或有建議的樹木'
+    : choice === 'rec' ? '只含有建議的樹木'
     : '只含建議為 Tree removal 的樹木';
   const counts = [
     '今次匯出：Table A 有 ' + nA + ' 列（' + aDesc + '），Table B 有 ' + nB + ' 列（按樹種合併的其餘有效樹木，共 ' + treeB + ' 棵）。有效樹木總數（A + B 棵數）為 ' + total + '。',
