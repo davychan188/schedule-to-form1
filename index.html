@@ -66,6 +66,18 @@
   @media (max-width: 560px) {
     .mode-box { grid-template-columns: 1fr; }
   }
+  .opts .form1a-box { grid-template-columns: 1fr; margin-top: 10px; }
+  .opts .form1a-box .form1a-title {
+    display: block;
+    padding: 2px 4px;
+    min-height: 0;
+    border: 0;
+    background: transparent;
+    font-size: 16px;
+    font-weight: 700;
+    box-shadow: none;
+    cursor: default;
+  }
   h3 { font-size: 15px; margin-top: 22px; }
   #report { font-family: "Times New Roman", "PMingLiU", serif; }
   #report table { width: auto; min-width: 70%; font-size: 12pt; }
@@ -189,6 +201,12 @@
     <label><input type="radio" name="mode" value="construction" checked> Construction（3.3 及 Section 4）</label>
     <label><input type="radio" name="mode" value="private"> Private（不出 Section 4）</label>
   </div>
+  <div class="mode-box form1a-box" role="group" aria-label="Private Form 1 Part A">
+    <span class="form1a-title">Private Form 1 Part A 內容（只影響 Private 的 Form 1 A／B）</span>
+    <label><input type="radio" name="form1a" value="current" checked> 現時分法（畫面／Word：TRIAGE 或有建議；Excel：只有 Tree removal）</label>
+    <label><input type="radio" name="form1a" value="dead"> Form 1 A 只有死樹</label>
+    <label><input type="radio" name="form1a" value="triage"> Form 1 A：所有 TRIAGE 及有 recommendation 的樹</label>
+  </div>
 </div>
 <p class="note">檔案只在你的瀏覽器處理，不會上載到伺服器。Remarks 會對照內建缺陷表；學名及中文名會對照發展局 203 種市區常見樹木清單，並提示大小寫及寫法差異（不會自動改名）。亦會檢查品種是否列於第96章《林務規例》（第96A章）或第586章保護名單。匯出 Excel 包含畫面各表及核對提示。Private 模式另有全部 Zone 合共的「Form 1 A 貼上」（A1:Y）、「Form 1 B 貼上」（A1:Z），以及各 Zone 的「Form 1 A 貼上 Z1」等，欄位對齊 2025 年 9 月官方 Form 1 的 TableTree（A:Y）及 TableOtherTrees（A:Z）。請點選單一儲存格 A42／Table B 首列再貼上，不要框選整個表格。受保護的官方 Form 無法一次貼上 A+B（中間 8 列是鎖定的）；「Form 1 AB 貼上」只供核對版面。每個 Zone 貼到各自一份官方 Form 1 工作簿。舊版仍有 Sheet1／Sheet2 的合共 Form 1，可繼續由 A1 複製到同名工作表。</p>
 <div id="photoPathsBox" class="photo-paths noprint">
@@ -219,7 +237,7 @@ drop.ondrop = e => {
   run(f);
 };
 fileInput.onchange = () => { if (fileInput.files[0]) run(fileInput.files[0]); };
-document.querySelectorAll('input[name=dead], input[name=mode]').forEach(el => {
+document.querySelectorAll('input[name=dead], input[name=mode], input[name=form1a]').forEach(el => {
   el.addEventListener('change', () => { if (lastFile) run(lastFile); });
 });
 ['project','extraGroups'].forEach(id => {
@@ -5854,8 +5872,43 @@ function form1Pack(formA, formB) {
     formZones: formZoneReports(formA || [], formB || [])
   };
 }
-function excelForm1FromActive(list) {
-  const split = splitFormABByTreeRemoval(list);
+// Private Form 1 Part A choice (control name="form1a"):
+//   'current' (default) = today's split: screen/Word use splitFormABOfficial,
+//                         Excel uses splitFormABByTreeRemoval.
+//   'dead'   = Part A only dead trees (isDeadTreeForTriage), everywhere.
+//   'triage' = Part A every TRIAGE Yellow/Orange/Red/Black or real recommendation
+//              tree (splitFormABOfficial), everywhere.
+// Construction ignores the choice.
+const FORM1A_CHOICES = ['current', 'dead', 'triage'];
+function normalizeForm1AChoice(v) {
+  return FORM1A_CHOICES.includes(v) ? v : 'current';
+}
+function selectedForm1AChoice() {
+  try {
+    const el = document.querySelector('input[name=form1a]:checked');
+    return normalizeForm1AChoice(el && el.value);
+  } catch (e) {
+    return 'current';
+  }
+}
+function splitFormABDeadOnly(list) {
+  const formA = (list || []).filter(t => isDeadTreeForTriage(t));
+  const formB = (list || []).filter(t => !formA.includes(t));
+  return { formA, formB };
+}
+function splitFormABForScreen(list, mode, choice) {
+  const c = mode === 'private' ? normalizeForm1AChoice(choice) : 'current';
+  if (c === 'dead') return splitFormABDeadOnly(list);
+  return splitFormABOfficial(list);
+}
+function splitFormABForExcel(list, choice) {
+  const c = normalizeForm1AChoice(choice);
+  if (c === 'dead') return splitFormABDeadOnly(list);
+  if (c === 'triage') return splitFormABOfficial(list);
+  return splitFormABByTreeRemoval(list);
+}
+function excelForm1FromActive(list, choice) {
+  const split = splitFormABForExcel(list, choice);
   return form1Pack(split.formA, split.formB);
 }
 function reportActiveTrees(rep) {
@@ -6263,8 +6316,12 @@ function officialPasteNoteRows(rep) {
   const nB = officialPasteBGroups(rep.formB || []).length;
   const treeB = (rep.formB || []).length;
   const total = nA + treeB;
+  const choice = normalizeForm1AChoice(rep && rep.form1AChoice);
+  const aDesc = choice === 'dead' ? '只含死樹'
+    : choice === 'triage' ? '含 TRIAGE 為 Yellow／Orange／Red／Black 或有建議的樹木'
+    : '只含建議為 Tree removal 的樹木';
   const counts = [
-    '今次匯出：Table A 有 ' + nA + ' 列（只含建議為 Tree removal 的樹木），Table B 有 ' + nB + ' 列（按樹種合併的其餘有效樹木，共 ' + treeB + ' 棵）。有效樹木總數（A + B 棵數）為 ' + total + '。',
+    '今次匯出：Table A 有 ' + nA + ' 列（' + aDesc + '），Table B 有 ' + nB + ' 列（按樹種合併的其餘有效樹木，共 ' + treeB + ' 棵）。有效樹木總數（A + B 棵數）為 ' + total + '。',
     '請用 Add Rows 把官方 Table A 加至不少於 ' + nA + ' 列、Table B 加至不少於 ' + nB + ' 列。若官方表格列數多於匯出列數，只點選一個儲存格再貼上，不要框選整個表格，否則會出現「複製區域與貼上區域的大小不同」。'
   ];
   return counts.concat(FORM_OFFICIAL_PASTE_NOTE_LINES).map(line => [{v: line, s: 0, t: 's'}]);
@@ -7297,7 +7354,7 @@ function buildPrivateXlsx(rep) {
     s6.push([{v: d.label, s: 2, t: 's'}]);
     s6.push([{v: d.nos, s: 0, t: 's'}]);
   }
-  const excel = excelForm1FromActive(reportActiveTrees(rep));
+  const excel = excelForm1FromActive(reportActiveTrees(rep), rep.form1AChoice);
   const usedNames = new Set(['Section 5', 'Section 6', 'Form 1 A', 'Form 1 B', FORM_OFFICIAL_PASTE_NOTE_NAME, FORM_OFFICIAL_PASTE_A_NAME, FORM_OFFICIAL_PASTE_B_NAME, FORM_OFFICIAL_PASTE_AB_NAME, 'Sheet1', 'Sheet2']);
   const review = form1ReviewSheets(excel.formA, excel.formB, excel.formAView, excel.formBView, 'Form 1 A', 'Form 1 B');
   const zoneReview = excel.formZones.flatMap(z => form1ReviewSheets(
@@ -7547,8 +7604,8 @@ function run(file) {
     const installationIds = recBuckets.installationIds;
     const triage = col => active.filter(t => new RegExp('^'+col+'$','i').test(t.triage));
     const y = triage('Yellow'), o = triage('Orange'), reds = triage('Red'), blk = triage('Black');
-    const formA = active.filter(t => /yellow|orange|red|black/i.test(t.triage) || (t.rec && !/^(n\.?a\.?|-|no mitigation)/i.test(t.rec)));
-    const formB = active.filter(t => !formA.includes(t));
+    const form1AChoice = mode === 'private' ? selectedForm1AChoice() : 'current';
+    const { formA, formB } = splitFormABForScreen(active, mode, form1AChoice);
 
     const allGroupSet = new Set();
     for (let i = dataStart; i < raw.length; i++) {
@@ -7606,7 +7663,7 @@ function run(file) {
     const formAView = formARows(formA);
     const formBView = formBGroups(formB);
     const formZones = formZoneReports(formA, formB);
-    const reportData = { mode, project, monthYear, groupIntro, table1Intro, table1Origin, section33Intro, section4Body, section5Intro, section6Intro, species: speciesOrdered, total: active.length, groupBlocks, triageRows, recSummary, recTable1, recDetails, formA, formB, formAView, formBView, formZones, speciesRemarkDead, nameMismatches, writingChecks, officialChecks, protectedChecks, originChecks, remarkMismatches, postureConflicts, similarDefects };
+    const reportData = { mode, project, monthYear, groupIntro, table1Intro, table1Origin, section33Intro, section4Body, section5Intro, section6Intro, species: speciesOrdered, total: active.length, groupBlocks, triageRows, recSummary, recTable1, recDetails, formA, formB, formAView, formBView, formZones, form1AChoice, speciesRemarkDead, nameMismatches, writingChecks, officialChecks, protectedChecks, originChecks, remarkMismatches, postureConflicts, similarDefects };
     lastReportData = reportData;
     const tgSummaryHtml = groupBlocks.map(g =>
       `<h3>${esc(g.title)}</h3>` + (g.rows.length ? speciesTableHtml(g.rows, g.total) : '<p>No tree was found in this Tree Group.</p>')
