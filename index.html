@@ -4324,7 +4324,10 @@ function uniqueTreeNos(nos) {
 }
 const PHOTO_VIEW_TYPE_RE = /^(tag|whole\s*view|wholeview|whole|trunk\s*base|trunkbase|crown)$/i;
 const PHOTO_TRAILING_INDEX_RE = /\s*[\(（]\s*\d+\s*[\)）]\s*$/u;
-const PHOTO_TREE_RE = /^(TG-T\d+|AT-\d+[A-Za-z]?|T-\d+|T\d+[A-Za-z]?)(?:\s+\(\d+\))?(?:(_|[-–—]|[\s]+)(.*))?$/i;
+// Tree numbers: existing TG-T / AT- / T- / T forms, plus a short letter prefix with a hyphen,
+// e.g. TQ-001, EA-310, SQ-001 (optional trailing letter). Camera names such as IMG_1611 use an
+// underscore and are not tree numbers; IMG-/DSC- style camera names are excluded as well.
+const PHOTO_TREE_RE = /^(TG-T\d+|AT-\d+[A-Za-z]?|T-\d+|T\d+[A-Za-z]?|(?!IMG-|DSCN?-|PICT-|PXL-|PHOTO-)[A-Za-z]{1,4}-\d+[A-Za-z]?)(?:\s+\(\d+\))?(?:(_|[-–—]|[\s]+)(.*))?$/i;
 function isPhotoPathListFile(file) {
   const name = file && file.name ? String(file.name) : '';
   const type = file && file.type ? String(file.type) : '';
@@ -4347,6 +4350,21 @@ function filenameFromPhotoPath(path) {
   const parts = String(path || '').split(/[/\\]/);
   return (parts[parts.length - 1] || '').trim().replace(/["']+$/, '');
 }
+// Quoted paths glued together, e.g. "...\\TQ-022.JPG""R:\\...\\EA-310.JPG", become separate lines.
+function splitGluedPhotoPathLine(line) {
+  const raw = String(line == null ? '' : line);
+  if (!/["']\s*["']/.test(raw)) return [raw];
+  return raw.split(/(?<=["'])\s*(?=["'])/).map(x => x.trim()).filter(Boolean);
+}
+// A trailing "_Close up" is a photo view note. Drop it when the remaining wording is a
+// remark, but keep an official description that itself ends in close up (Dead branch_close up).
+function stripTrailingCloseUpNote(rest) {
+  const t = String(rest || '').trim();
+  const m = t.match(/^(.*\S)\s*_\s*close[\s_-]*up\s*$/i);
+  if (!m) return t;
+  if (isExactOfficialRemark(t)) return t;
+  return m[1].replace(/\s+/g, ' ').trim();
+}
 function isStandardPhotoViewType(text) {
   const k = String(text || '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
   return PHOTO_VIEW_TYPE_RE.test(k);
@@ -4358,7 +4376,7 @@ function parsePhotoFilename(name) {
   const m = base.match(PHOTO_TREE_RE);
   if (!m) return null;
   const treeNo = m[1];
-  const rest = (m[3] || '').replace(PHOTO_TRAILING_INDEX_RE, '').replace(/\s+/g, ' ').trim();
+  const rest = stripTrailingCloseUpNote((m[3] || '').replace(PHOTO_TRAILING_INDEX_RE, '').replace(/\s+/g, ' ').trim());
   return { treeNo, rest, filename: raw };
 }
 function getPhotoPathsText() {
@@ -4372,7 +4390,7 @@ function analyzePhotoPaths(text) {
   let photoCount = 0;
   let skippedView = 0;
   let noRemark = 0;
-  for (const raw of lines) {
+  for (const raw of lines.flatMap(splitGluedPhotoPathLine)) {
     const line = stripPhotoPathLine(raw);
     if (!line) continue;
     const filename = filenameFromPhotoPath(line);
