@@ -7604,13 +7604,16 @@ function run(file) {
         tmcp: c.tmcp >= 0 && c.tmcp !== c.no ? s(r[c.tmcp]) : '',
         x: c.x >= 0 ? r[c.x] : '', y: c.y >= 0 ? r[c.y] : '' });
     }
-    const remarkMismatches = collectRemarkMismatches(trees);
-    const postureConflicts = collectPostureConflicts(trees);
-    const similarDefects = collectSimilarDefects(trees);
-    const nameMismatches = collectNameMismatches(trees);
-    const officialChecks = collectOfficialNameChecks(trees);
-    const protectedChecks = collectProtectedSpeciesChecks(trees);
-    const writingChecks = collectSciWritingChecks(trees);
+    // Private check tables ignore trees whose Remarks are exactly "Removed" (same rule as the Private totals).
+    // Construction keeps every tree, including removed ones.
+    const checkTrees = mode === 'private' ? trees.filter(t => !isRemoved(t.remarks)) : trees;
+    const remarkMismatches = collectRemarkMismatches(checkTrees);
+    const postureConflicts = collectPostureConflicts(checkTrees);
+    const similarDefects = collectSimilarDefects(checkTrees);
+    const nameMismatches = collectNameMismatches(checkTrees);
+    const officialChecks = collectOfficialNameChecks(checkTrees);
+    const protectedChecks = collectProtectedSpeciesChecks(checkTrees);
+    const writingChecks = collectSciWritingChecks(checkTrees);
     const dropped = /duplicate|not in use|out of lot|outside|boundary/i;
     const active = trees.filter(t => (mode === 'construction' || !isRemoved(t.remarks)) && !dropped.test(t.remarks + ' ' + t.rec));
     if (mode === 'private') {
@@ -7703,7 +7706,8 @@ function run(file) {
     const formAView = formARows(formA);
     const formBView = formBGroups(formB);
     const formZones = formZoneReports(formA, formB);
-    const reportData = { mode, project, monthYear, groupIntro, table1Intro, table1Origin, section33Intro, section4Body, section5Intro, section6Intro, species: speciesOrdered, total: active.length, groupBlocks, triageRows, recSummary, recTable1, recDetails, formA, formB, formAView, formBView, formZones, form1AChoice, speciesRemarkDead, nameMismatches, writingChecks, officialChecks, protectedChecks, originChecks, remarkMismatches, postureConflicts, similarDefects };
+    const speciesRemarkDeadChecks = mode === 'private' ? speciesRemarkDead.filter(t => !isRemoved(t.remarks)) : speciesRemarkDead;
+    const reportData = { mode, project, monthYear, groupIntro, table1Intro, table1Origin, section33Intro, section4Body, section5Intro, section6Intro, species: speciesOrdered, total: active.length, groupBlocks, triageRows, recSummary, recTable1, recDetails, formA, formB, formAView, formBView, formZones, form1AChoice, speciesRemarkDead: speciesRemarkDeadChecks, nameMismatches, writingChecks, officialChecks, protectedChecks, originChecks, remarkMismatches, postureConflicts, similarDefects };
     lastReportData = reportData;
     const tgSummaryHtml = groupBlocks.map(g =>
       `<h3>${esc(g.title)}</h3>` + (g.rows.length ? speciesTableHtml(g.rows, g.total) : '<p>No tree was found in this Tree Group.</p>')
@@ -7726,11 +7730,11 @@ function run(file) {
       </div>
     ` : '';
 
-    const speciesWarn = speciesRemarkDead.length ? `
+    const speciesWarn = speciesRemarkDeadChecks.length ? `
       <div class="warn noprint">
-        <h3>請核對：${speciesRemarkDead.length} 棵樹的 Tree species 不是 Dead tree，但 Remarks 寫了 Dead tree</h3>
+        <h3>請核對：${speciesRemarkDeadChecks.length} 棵樹的 Tree species 不是 Dead tree，但 Remarks 寫了 Dead tree</h3>
         <table><tr><th>Tree No</th><th>Tree species</th><th>Remarks</th></tr>
-        ${speciesRemarkDead.map(t => `<tr><td>${esc(t.no)}</td><td><span class="sci">${esc(t.sci)}</span> ${esc(t.chi)}</td><td>${esc(t.remarks)}</td></tr>`).join('')}
+        ${speciesRemarkDeadChecks.map(t => `<tr><td>${esc(t.no)}</td><td><span class="sci">${esc(t.sci)}</span> ${esc(t.chi)}</td><td>${esc(t.remarks)}</td></tr>`).join('')}
         </table>
         <p>報告會保留 Schedule 上的品種名稱，不會因為 Remarks 寫了 Dead tree 就自動改種；請在 Schedule 核對品種或備註。</p>
       </div>` : '';
