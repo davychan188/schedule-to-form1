@@ -273,6 +273,8 @@ const looks = v => {
   return /^[A-Za-z0-9][A-Za-z0-9\-_.\/]*[A-Za-z0-9]$/.test(t) || /^\d+[A-Za-z]?$/.test(t);
 };
 const isRemoved = r => s(r).split(/[,;，、]/).map(x => x.trim()).some(p => /^removed\.?$/i.test(p));
+// Private also treats a tree as removed when its Proposed Mitigation Measure / Recommendations has an exact split item Removed.
+const isRemovedTree = t => isRemoved(t.remarks) || isRemoved(t.rec);
 const isDeadSpecies = (sci, chi) => /dead\s*trees?|^dead$|unidentified|死樹|枯樹/i.test((s(sci) + ' ' + s(chi)).trim());
 const remarkIsDeadTree = rem => {
   const t = s(rem);
@@ -7604,9 +7606,9 @@ function run(file) {
         tmcp: c.tmcp >= 0 && c.tmcp !== c.no ? s(r[c.tmcp]) : '',
         x: c.x >= 0 ? r[c.x] : '', y: c.y >= 0 ? r[c.y] : '' });
     }
-    // Private check tables ignore trees whose Remarks are exactly "Removed" (same rule as the Private totals).
+    // Private check tables ignore trees whose Remarks or Proposed Mitigation Measure / Recommendations are exactly "Removed" (same rule as the Private totals).
     // Construction keeps every tree, including removed ones.
-    const checkTrees = mode === 'private' ? trees.filter(t => !isRemoved(t.remarks)) : trees;
+    const checkTrees = mode === 'private' ? trees.filter(t => !isRemovedTree(t)) : trees;
     const remarkMismatches = collectRemarkMismatches(checkTrees);
     const postureConflicts = collectPostureConflicts(checkTrees);
     const similarDefects = collectSimilarDefects(checkTrees);
@@ -7615,7 +7617,7 @@ function run(file) {
     const protectedChecks = collectProtectedSpeciesChecks(checkTrees);
     const writingChecks = collectSciWritingChecks(checkTrees);
     const dropped = /duplicate|not in use|out of lot|outside|boundary/i;
-    const active = trees.filter(t => (mode === 'construction' || !isRemoved(t.remarks)) && !dropped.test(t.remarks + ' ' + t.rec));
+    const active = trees.filter(t => (mode === 'construction' || !isRemovedTree(t)) && !dropped.test(t.remarks + ' ' + t.rec));
     if (mode === 'private') {
       active.forEach(t => { t.triage = assignPrivateTriage(t); });
     }
@@ -7706,7 +7708,8 @@ function run(file) {
     const formAView = formARows(formA);
     const formBView = formBGroups(formB);
     const formZones = formZoneReports(formA, formB);
-    const speciesRemarkDeadChecks = mode === 'private' ? speciesRemarkDead.filter(t => !isRemoved(t.remarks)) : speciesRemarkDead;
+    const mitigationRemovedNos = new Set(trees.filter(t => isRemoved(t.rec)).map(t => t.no));
+    const speciesRemarkDeadChecks = mode === 'private' ? speciesRemarkDead.filter(t => !isRemoved(t.remarks) && !mitigationRemovedNos.has(t.no)) : speciesRemarkDead;
     const reportData = { mode, project, monthYear, groupIntro, table1Intro, table1Origin, section33Intro, section4Body, section5Intro, section6Intro, species: speciesOrdered, total: active.length, groupBlocks, triageRows, recSummary, recTable1, recDetails, formA, formB, formAView, formBView, formZones, form1AChoice, speciesRemarkDead: speciesRemarkDeadChecks, nameMismatches, writingChecks, officialChecks, protectedChecks, originChecks, remarkMismatches, postureConflicts, similarDefects };
     lastReportData = reportData;
     const tgSummaryHtml = groupBlocks.map(g =>
